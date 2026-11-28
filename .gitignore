@@ -3,6 +3,9 @@ node_modules/
 out/
 .wrangler/
 .anchor-local/
+.playwright-cli/
+.impeccable/hook.cache.json
+.impeccable/review/
 .env*
 !.env.example
 .dev.vars*

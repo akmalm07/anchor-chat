@@ -9,7 +9,11 @@ export const MAX_FRAME_BYTES = 100_000;
 export const now = () => Math.floor(Date.now() / 1000);
 
 export const handle = z.string().regex(/^[a-z][a-z0-9_]{2,23}$/);
-export const normalizeHandle = (value: string) => handle.parse(value.trim().replace(/^@/, "").toLowerCase());
+export function normalizeHandle(value: string) {
+  const result = handle.safeParse(value.trim().replace(/^@/, "").toLowerCase());
+  if (!result.success) throw new Error("Enter a handle with 3–24 letters, numbers, or underscores, starting with a letter.");
+  return result.data;
+}
 export const uuid = z.uuidv4();
 const timestamp = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const b64 = (min: number, max = min) => z.string().min(min).max(max).regex(/^[A-Za-z0-9_-]+$/);
