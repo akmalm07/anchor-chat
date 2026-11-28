@@ -1,0 +1,93 @@
+import { z } from "zod";
+
+export const CERT_TTL = 30 * 24 * 60 * 60;
+export const QUEUE_TTL = 7 * 24 * 60 * 60;
+export const AUTH_TTL = 30;
+export const MAX_DEVICES = 8;
+export const MAX_TEXT_BYTES = 4096;
+export const MAX_FRAME_BYTES = 100_000;
+export const now = () => Math.floor(Date.now() / 1000);
+
+export const handle = z.string().regex(/^[a-z][a-z0-9_]{2,23}$/);
+export const normalizeHandle = (value: string) => handle.parse(value.trim().replace(/^@/, "").toLowerCase());
+export const uuid = z.uuidv4();
+const timestamp = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+export const b64 = (min: number, max = min) => z.string().min(min).max(max).regex(/^[A-Za-z0-9_-]+$/);
+const signature = b64(86);
+
+export const certificate = z.strictObject({
+  version: z.literal(1),
+  userId: z.string().regex(/^[0-9a-f]{64}$/),
+  handle,
+  deviceId: uuid,
+  devicePubKey: b64(122), // DER SPKI, uncompressed P-256, 91 bytes.
+  signingPubKey: b64(122),
+  keyVersion: z.number().int().min(1).max(0xffffffff),
+  issuedAt: timestamp,
+  expiresAt: timestamp,
+  masterSignature: signature,
+});
+export type Certificate = z.infer<typeof certificate>;
+export type CertificateBody = Omit<Certificate, "masterSignature">;
+
+export const revocation = z.strictObject({
+  handle,
+  deviceId: uuid,
+  keyVersion: z.number().int().min(1).max(0xffffffff),
+  issuedAt: timestamp,
+  masterSignature: signature,
+});
+export type Revocation = z.infer<typeof revocation>;
+
+const header = z.strictObject({
+  messageId: uuid,
+  senderHandle: handle,
+  senderDeviceId: uuid,
+  recipientHandle: handle,
+  timestamp,
+});
+const target = z.strictObject({ targetHandle: handle, targetDeviceId: uuid });
+const envelope = target.extend({
+  iv: b64(16),
+  ciphertext: b64(23, Math.ceil((MAX_TEXT_BYTES + 16) * 4 / 3)),
+  signature,
+});
+export const packet = header.extend(envelope.shape);
+export type MessageHeader = z.infer<typeof header>;
+export type Envelope = z.infer<typeof envelope>;
+export type Packet = z.infer<typeof packet>;
+export type EnvelopeTarget = z.infer<typeof target>;
+export type PacketHeader = MessageHeader & EnvelopeTarget;
+
+export const clientFrame = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("AUTH"), signature }),
+  header.extend({ type: z.literal("MSG_SEND"), envelopes: z.array(envelope).min(1).max(MAX_DEVICES * 2 - 1) }),
+  z.strictObject({ type: z.literal("DELIVERED_ACK"), messageId: uuid, senderDeviceId: uuid }),
+  z.strictObject({ type: z.literal("DEVICE_LOGOUT") }),
+]);
+export type ClientFrame = z.infer<typeof clientFrame>;
+export type SendFrame = Extract<ClientFrame, { type: "MSG_SEND" }>;
+
+export const serverFrame = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("CHALLENGE"), nonce: b64(43), expiresAt: timestamp }),
+  z.strictObject({ type: z.literal("AUTH_OK") }),
+  z.strictObject({ type: z.literal("MSG_ACCEPTED"), messageId: uuid }),
+  z.strictObject({ type: z.literal("MSG_DELIVER"), packet, sender: certificate }),
+  z.strictObject({ type: z.literal("DEVICE_REMOVED") }),
+  z.strictObject({ type: z.literal("ERROR"), message: z.string().max(200), messageId: uuid.optional() }),
+]);
+export type ServerFrame = z.infer<typeof serverFrame>;
+
+export const directory = z.strictObject({
+  devices: z.array(certificate).max(MAX_DEVICES),
+  revocations: z.array(revocation).max(4096),
+});
+export type Directory = z.infer<typeof directory>;
+
+export const publicConfig = z.strictObject({
+  mode: z.enum(["local", "sepolia"]),
+  chainId: z.union([z.literal(31337), z.literal(84532)]),
+  registry: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+  rpcUrl: z.url(),
+});
+export type PublicConfig = z.infer<typeof publicConfig>;
