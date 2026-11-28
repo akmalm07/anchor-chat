@@ -1,0 +1,111 @@
+async page => {
+  const browser = page.context().browser();
+  if (!browser) throw new Error("Playwright could not open isolated browser contexts.");
+  const contexts = [];
+  const origin = "http://localhost:8787";
+  const linkedOrigin = "http://localhost:8788";
+  const suffix = Date.now().toString(36);
+  const aliceHandle = "alice" + suffix;
+  const bobHandle = "bobby" + suffix;
+
+  async function makeDevice() {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    contexts.push(context);
+    const tab = await context.newPage();
+    await tab.goto(origin);
+    const cdp = await context.newCDPSession(tab);
+    await cdp.send("WebAuthn.enable", { enableUI: false });
+    await cdp.send("WebAuthn.addVirtualAuthenticator", {
+      options: {
+        protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true,
+        hasUserVerification: true, automaticPresenceSimulation: true, isUserVerified: true,
+        hasPrf: true, hasHmacSecret: true, defaultBackupEligibility: true, defaultBackupState: true,
+      },
+    });
+    return tab;
+  }
+
+  async function waitConnected(tab) {
+    const error = tab.locator('.notice[role="alert"]');
+    await tab.getByText("Connected", { exact: true }).or(error).first().waitFor({ timeout: 25_000 });
+    if (await error.isVisible()) throw new Error(await error.innerText());
+  }
+
+  async function signUp(tab, handle) {
+    await tab.getByRole("button", { name: "Create an account" }).click();
+    await tab.getByLabel("Handle", { exact: true }).fill(handle);
+    await tab.getByRole("button", { name: "Create passkey" }).click();
+    await waitConnected(tab);
+  }
+
+  async function signIn(tab, handle) {
+    await tab.getByLabel("Handle", { exact: true }).fill(handle);
+    await tab.getByRole("button", { name: "Continue with passkey" }).click();
+    await waitConnected(tab);
+  }
+
+  const inbox = tab => tab.getByRole("complementary", { name: "Conversations" });
+  const received = (tab, text) => tab.getByRole("log").getByText(text, { exact: true }).waitFor();
+
+  async function startChat(tab, handle) {
+    await inbox(tab).getByRole("button", { name: "New conversation" }).click();
+    await tab.getByLabel("Recipient handle").fill(handle);
+    await tab.getByRole("button", { name: "Open conversation" }).click();
+    await tab.getByRole("heading", { name: "@" + handle }).waitFor();
+  }
+
+  async function send(tab, text) {
+    await tab.getByRole("textbox", { name: "Message", exact: true }).fill(text);
+    await tab.getByRole("button", { name: "Send message" }).click();
+    await received(tab, text);
+  }
+
+  async function openThread(tab, handle) {
+    await inbox(tab).getByRole("button", { name: new RegExp("@" + handle) }).click();
+  }
+
+  try {
+    const alice = await makeDevice();
+    const bob = await makeDevice();
+    await signUp(alice, aliceHandle);
+    await signUp(bob, bobHandle);
+
+    await startChat(alice, bobHandle);
+    await send(alice, "Verified live delivery");
+    await openThread(bob, aliceHandle);
+    await received(bob, "Verified live delivery");
+    await bob.goto("about:blank");
+    await send(alice, "Verified queued delivery");
+    await bob.goto(origin);
+    await waitConnected(bob);
+    await openThread(bob, aliceHandle);
+    await received(bob, "Verified queued delivery");
+    await send(bob, "Verified reply");
+    await received(alice, "Verified reply");
+
+    await bob.getByRole("button", { name: "Sign out" }).click();
+    await bob.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
+    await signIn(bob, bobHandle);
+    await bob.getByText("Conversations will appear here.", { exact: true }).waitFor();
+
+    await alice.goto(linkedOrigin);
+    await alice.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
+    await signIn(alice, aliceHandle);
+    await alice.getByText("Conversations will appear here.", { exact: true }).waitFor();
+    await startChat(alice, bobHandle);
+    await send(alice, "Verified linked-device copy");
+    await alice.goto(origin);
+    await waitConnected(alice);
+    await openThread(alice, bobHandle);
+    await received(alice, "Verified linked-device copy");
+
+    await alice.getByRole("button", { name: "Linked devices" }).click();
+    await alice.getByRole("button", { name: "Revoke", exact: true }).click();
+    await alice.getByRole("button", { name: "Revoke", exact: true }).waitFor({ state: "hidden" });
+    await alice.goto(linkedOrigin);
+    await alice.getByText("Device inactive", { exact: true }).waitFor({ timeout: 10_000 });
+    return "Passed signup, encrypted live and queued delivery, reply, sign-out recovery, linked-device fan-out, and signed revocation.";
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+}

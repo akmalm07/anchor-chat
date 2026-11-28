@@ -19,10 +19,12 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "next build && node scripts/csp.mjs",
+    "build": "node scripts/build.mjs",
     "dev": "node scripts/local.mjs",
     "check": "next typegen && tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "test:contracts": "node scripts/contracts.mjs",
+    "test:browser": "node scripts/browser-test.mjs",
     "deploy:preview": "node scripts/deploy-preview.mjs"
   },
   "dependencies": {
@@ -38,7 +40,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261128.1",
-    "@playwright/test": "1.65.1",
+    "@playwright/cli": "0.1.25",
     "@types/node": "22.20.7",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
