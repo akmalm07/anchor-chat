@@ -18,6 +18,7 @@ type Attachment = {
 
 const delivery = z.strictObject({ packets: z.array(packet).min(1).max(MAX_DEVICES), sender: certificate });
 const MAX_QUEUE = 750;
+const MAX_RECEIPTS = 15_000;
 const MAX_AUTH_SOCKETS = 4;
 const MAX_SOCKETS = 48;
 const MAX_REVOCATIONS = 4096;
@@ -37,6 +38,7 @@ export class UserMailboxDO extends DurableObject<Env> {
         expires INTEGER NOT NULL, payload TEXT, PRIMARY KEY (target, sender, message)
       );
       CREATE INDEX IF NOT EXISTS queue_expiry ON queue(expires);
+      CREATE INDEX IF NOT EXISTS queue_payload ON queue(target) WHERE payload IS NOT NULL;
     `);
   }
 
@@ -115,7 +117,7 @@ export class UserMailboxDO extends DurableObject<Env> {
       if (existing.masterSignature !== cert.masterSignature) throw new HttpError(409, "This device ID is already in use.");
       return json({ ok: true });
     }
-    for (const { id } of this.sql.exec<{ id: string }>("SELECT id FROM devices WHERE version < ? OR expires <= ?", cert.keyVersion, now())) {
+    for (const { id } of this.sql.exec<{ id: string }>("SELECT id FROM devices WHERE version < ? OR expires <= ?", cert.keyVersion, now()).toArray()) {
       this.removeDevice(id);
     }
     if (this.currentDevices().length >= MAX_DEVICES) throw new HttpError(409, "Remove a device before adding another.");
@@ -285,7 +287,8 @@ export class UserMailboxDO extends DurableObject<Env> {
           item.targetDeviceId, item.senderDeviceId, item.messageId,
         ).toArray().length;
         if (tombstone) continue;
-        if (this.sql.exec<{ size: number }>("SELECT COUNT(*) size FROM queue").one().size >= MAX_QUEUE) {
+        if (this.sql.exec<{ size: number }>("SELECT COUNT(*) size FROM queue WHERE payload IS NOT NULL").one().size >= MAX_QUEUE ||
+            this.sql.exec<{ size: number }>("SELECT COUNT(*) size FROM queue").one().size >= MAX_RECEIPTS) {
           throw new HttpError(409, "Mailbox is full.");
         }
         const event: ServerFrame = { type: "MSG_DELIVER", packet: item, sender: bundle.sender };
@@ -324,7 +327,7 @@ export class UserMailboxDO extends DurableObject<Env> {
   async alarm() {
     const time = now();
     this.sql.exec("DELETE FROM queue WHERE expires <= ?", time);
-    for (const { id } of this.sql.exec<{ id: string }>("SELECT id FROM devices WHERE expires <= ?", time)) this.removeDevice(id);
+    for (const { id } of this.sql.exec<{ id: string }>("SELECT id FROM devices WHERE expires <= ?", time).toArray()) this.removeDevice(id);
     for (const socket of this.ctx.getWebSockets()) {
       const state = socket.deserializeAttachment() as Attachment | null;
       if (state && state.expiresAt <= time) this.close(socket, 4401, "Connection expired.");

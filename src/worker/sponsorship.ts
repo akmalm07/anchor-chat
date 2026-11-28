@@ -39,6 +39,7 @@ async function validateRegistration(config: PublicConfig, input: unknown, entryP
   }
   const client = registryClient(config);
   let owners: readonly Hex[];
+  let userId: Hex;
   try {
     const deploy = decodeFunctionData({ abi: factoryAbi, data: `0x${op.initCode.slice(42)}` });
     if (deploy.functionName !== "createAccount" || deploy.args[1] !== 0n ||
@@ -49,17 +50,21 @@ async function validateRegistration(config: PublicConfig, input: unknown, entryP
     const registration = decodeFunctionData({ abi: registryAbi, data: call.args[2] });
     if (registration.functionName !== "registerMasterKey" || !masterKeyFormat.test(registration.args[1])) throw new Error();
     await importMaster(registration.args[1]);
+    userId = registration.args[0];
   } catch {
     throw new HttpError(403, "Only new Anchor Chat registrations may be sponsored.");
   }
-  const [address, code] = await Promise.all([
+  const [address, code, identity, chainId] = await Promise.all([
     client.readContract({ address: factory, abi: factoryAbi, functionName: "getAddress", args: [owners, 0n] }),
     client.getCode({ address: op.sender as Address }),
+    client.readContract({ address: config.registry as Address, abi: registryAbi, functionName: "getIdentity", args: [userId] }),
+    client.getChainId(),
   ]);
   if (address.toLowerCase() !== op.sender.toLowerCase() || (code && code !== "0x")) {
     throw new HttpError(403, "The registration operation must deploy the expected passkey account.");
   }
-  if (await client.getChainId() !== config.chainId) throw new HttpError(503, "The registry RPC returned the wrong chain.");
+  if (chainId !== config.chainId) throw new HttpError(503, "The registry RPC returned the wrong chain.");
+  if (identity.keyVersion > 0) throw new HttpError(409, "That handle is already registered.");
 }
 
 export async function sponsor(request: Request, env: Env, config: PublicConfig) {

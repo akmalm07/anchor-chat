@@ -16,7 +16,7 @@ export function configuration(env: Env): PublicConfig {
   const local = env.ANCHOR_MODE === "local";
   const port = "8545";
   const rpc = new URL(env.REGISTRY_RPC_URL || "https://sepolia.base.org");
-  if (local ? rpc.href !== `http://localhost:${port}/` : rpc.protocol !== "https:" || !!rpc.username || !!rpc.password) {
+  if (local ? rpc.href !== `http://localhost:${port}/` : rpc.protocol !== "https:" || !!rpc.username || !!rpc.password || !!rpc.search || !!rpc.hash) {
     throw new HttpError(503, "Registry RPC is not configured.");
   }
   const config = publicConfig.safeParse({
