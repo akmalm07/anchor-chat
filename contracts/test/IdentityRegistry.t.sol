@@ -25,16 +25,16 @@ contract IdentityRegistryTest {
     function testDuplicateHandleRejected() public {
         registry.registerMasterKey(ALICE, KEY);
         (bool ok, bytes memory result) = address(registry).call(abi.encodeCall(registry.registerMasterKey, (ALICE, KEY)));
-        require(!ok && bytes4(result) == IdentityRegistry.HandleAlreadyTaken.selector);
+        require(!ok && keccak256(result) == keccak256(abi.encodeWithSelector(IdentityRegistry.HandleAlreadyTaken.selector)));
     }
 
     function testInvalidKeyRejected() public {
         (bool ok, bytes memory result) = address(registry).call(abi.encodeCall(registry.registerMasterKey, (ALICE, hex"04")));
-        require(!ok && bytes4(result) == IdentityRegistry.InvalidKey.selector);
+        require(!ok && keccak256(result) == keccak256(abi.encodeWithSelector(IdentityRegistry.InvalidKey.selector)));
     }
 
     function testUnregisteredHandleCannotRotate() public {
         (bool ok, bytes memory result) = address(registry).call(abi.encodeCall(registry.rotateMasterKey, (ALICE, KEY)));
-        require(!ok && bytes4(result) == IdentityRegistry.Unauthorized.selector);
+        require(!ok && keccak256(result) == keccak256(abi.encodeWithSelector(IdentityRegistry.Unauthorized.selector)));
     }
 }
