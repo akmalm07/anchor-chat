@@ -82,6 +82,12 @@ async page => {
     await received(bob, "Verified queued delivery");
     await send(bob, "Verified reply");
     await received(alice, "Verified reply");
+    await alice.setViewportSize({ width: 390, height: 844 });
+    await alice.getByRole("button", { name: "Back to conversations" }).click();
+    await alice.getByRole("button", { name: "Linked devices" }).click();
+    await alice.getByRole("button", { name: "Back", exact: true }).click();
+    await inbox(alice).getByRole("heading", { name: "Messages" }).waitFor();
+    await alice.setViewportSize({ width: 1280, height: 800 });
 
     await bob.getByRole("button", { name: "Sign out" }).click();
     await bob.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
@@ -100,8 +106,8 @@ async page => {
     await received(alice, "Verified linked-device copy");
 
     await alice.getByRole("button", { name: "Linked devices" }).click();
-    await alice.getByRole("button", { name: "Revoke", exact: true }).click();
-    await alice.getByRole("button", { name: "Revoke", exact: true }).waitFor({ state: "hidden" });
+    await alice.getByRole("button", { name: /^Revoke device / }).click();
+    await alice.getByRole("region", { name: "Linked devices" }).getByRole("listitem").nth(1).waitFor({ state: "hidden" });
     await alice.goto(linkedOrigin);
     await alice.getByText("Device inactive", { exact: true }).waitFor({ timeout: 10_000 });
     return "Passed signup, encrypted live and queued delivery, reply, sign-out recovery, linked-device fan-out, and signed revocation.";

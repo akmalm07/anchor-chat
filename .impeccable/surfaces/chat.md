@@ -10,6 +10,6 @@
 
 **FIRST VIEWPORT** — A quiet site header above two welcome columns on desktop. The right column contains the form. On mobile the form takes the viewport. After sign-in the left conversation rail and the message pane share a single level. Opening a conversation reveals the composer near its messages.
 
-**FORM** — Code-first web application. seed: none (unavailable)
+**FORM** — Code-first web application derived directly from the approved messaging scope. The initial implementation used no concept roll.
 
 **FINISH** — unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

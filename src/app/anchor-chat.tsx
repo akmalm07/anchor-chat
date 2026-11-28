@@ -15,6 +15,8 @@ const statusLabel: Record<Connection, string> = {
 };
 const messageClock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const dateLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const enrollmentLabel = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
+const inactiveText = "This device is inactive. Sign out and authorize a new device with your passkey.";
 
 function errorText(error: unknown) {
   if (error instanceof DOMException && error.name === "NotAllowedError") return "The passkey prompt was cancelled or timed out. Try again when you’re ready.";
@@ -115,6 +117,7 @@ function Welcome({ config, initialError, loadError, loading, onDevice, onReload 
                   <ArrowRight size={18} aria-hidden="true" />
                 </button>}
             </form>
+            {mode === "signin" && <p className="auth-recovery">Your synced passkey restores your account. A fresh sign-in starts with an empty message history.</p>}
             <div className="auth-links">
               <button type="button" onClick={() => switchMode(mode === "signin" ? "signup" : "signin")} disabled={pending}>
                 {mode === "signin" ? "Create an account" : "Back to sign in"}
@@ -163,19 +166,21 @@ function DevicePanel({ config, user, activeDevice, onClose }: {
     {!devices && !error && <p role="status" className="muted">Loading devices…</p>}
     {devices?.length === 0 && <p className="muted">There are no active devices.</p>}
     <ul className="device-list">
-      {devices?.toSorted((a, b) => a.issuedAt - b.issuedAt).map(cert => (
-        <li key={cert.deviceId}>
+      {devices?.toSorted((a, b) => a.issuedAt - b.issuedAt).map(cert => {
+        const id = cert.deviceId.slice(0, 8);
+        const current = cert.deviceId === activeDevice;
+        return <li key={cert.deviceId}>
           <span className="device-symbol"><Smartphone size={18} aria-hidden="true" /></span>
           <div className="device-details">
-            <strong>{cert.deviceId === activeDevice ? "This device" : `Device ${cert.deviceId.slice(0, 8)}`}</strong>
-            <span>Added {dateLabel.format(cert.issuedAt * 1000)}</span>
+            <strong>{current ? "This device" : "Linked device"}</strong>
+            <span>ID <code>{id}</code> <span aria-hidden="true">·</span> Added {enrollmentLabel.format(cert.issuedAt * 1000)}</span>
           </div>
-          {cert.deviceId !== activeDevice && <button type="button" className="button secondary compact"
+          {!current && <button type="button" className="button secondary compact" aria-label={busy === cert.deviceId ? `Verifying device ${id}` : `Revoke device ${id}`}
             disabled={!!busy} onClick={() => void revoke(cert.deviceId)}>
             {busy === cert.deviceId ? "Verifying…" : "Revoke"}
           </button>}
-        </li>
-      ))}
+        </li>;
+      })}
     </ul>
   </section>;
 }
@@ -330,6 +335,7 @@ function Workspace({ config, device, onSignOut }: {
             <button type="submit" className="button primary icon-button" disabled={busy} aria-label="Open conversation"><ArrowRight size={17} /></button></div>
         </form>}
         {error && <p className="notice error inbox-error" role="alert">{error}</p>}
+        {connection === "removed" && view === "list" && <p className="notice error inbox-error" role="status">{inactiveText}</p>}
         <div className="thread-list">
           {threads.length === 0 && <p className="inbox-empty">Conversations will appear here.</p>}
           {threads.map(item => <button className="thread" type="button" key={item.peer} aria-current={item.peer === peer && view === "chat" ? "true" : undefined}
@@ -348,14 +354,14 @@ function Workspace({ config, device, onSignOut }: {
       <section className="chat-pane" aria-label="Messages">
         {view === "devices" ? <DevicePanel config={config} user={user} activeDevice={device.cert.deviceId} onClose={() => setView(peer ? "chat" : "list")} /> :
           view === "chat" && peer ? <Conversation key={peer} user={user} peer={peer} messages={conversation} connection={connection}
-            onBack={() => setView("list")} onSend={text => session.current!.send(peer, text)} /> :
+            onBack={() => { setPeer(undefined); setView("list"); }} onSend={text => session.current!.send(peer, text)} /> :
             <div className="workspace-empty">
               <span className="empty-symbol"><MessageSquare size={28} aria-hidden="true" /></span>
               <h1>Start a conversation</h1>
               <p>Find someone by their Anchor handle.</p>
               <button type="button" className="button secondary" onClick={() => setInviteOpen(true)}><Pencil size={16} /> New conversation</button>
             </div>}
-        {connection === "removed" && <div className="notice error inactive-notice" role="status">This device is inactive. Sign out and authorize a new device with your passkey.</div>}
+        {connection === "removed" && view !== "list" && <div className="notice error inactive-notice" role="status">{inactiveText}</div>}
       </section>
     </main>
   </div>;
