@@ -1,0 +1,460 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-28T03:37:54.545Z",
+  "title": "Design System: Anchor Chat",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Burnt Red",
+        "tonalRamp": [
+          "oklch(15% 0.0295 29.9)",
+          "oklch(26% 0.0663 29.9)",
+          "oklch(38% 0.1002 29.9)",
+          "oklch(49% 0.1355 29.9)",
+          "oklch(61% 0.1355 29.9)",
+          "oklch(72% 0.1031 29.9)",
+          "oklch(84% 0.0589 29.9)",
+          "oklch(95% 0.0221 29.9)"
+        ]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Deep Burnt Red",
+        "tonalRamp": [
+          "oklch(15% 0.0264 29.8)",
+          "oklch(26% 0.0595 29.8)",
+          "oklch(38% 0.0899 29.8)",
+          "oklch(49% 0.1217 29.8)",
+          "oklch(61% 0.1217 29.8)",
+          "oklch(72% 0.0926 29.8)",
+          "oklch(84% 0.0529 29.8)",
+          "oklch(95% 0.0198 29.8)"
+        ]
+      },
+      "primary-soft": {
+        "role": "primary",
+        "displayName": "Soft Red",
+        "tonalRamp": [
+          "oklch(15% 0.0043 47.0)",
+          "oklch(26% 0.0097 47.0)",
+          "oklch(38% 0.0147 47.0)",
+          "oklch(49% 0.0198 47.0)",
+          "oklch(61% 0.0198 47.0)",
+          "oklch(72% 0.0151 47.0)",
+          "oklch(84% 0.0086 47.0)",
+          "oklch(95% 0.0032 47.0)"
+        ]
+      },
+      "on-primary": {
+        "role": "primary",
+        "displayName": "Warm White",
+        "tonalRamp": [
+          "oklch(15% 0.0017 67.7)",
+          "oklch(26% 0.0038 67.7)",
+          "oklch(38% 0.0058 67.7)",
+          "oklch(49% 0.0078 67.7)",
+          "oklch(61% 0.0078 67.7)",
+          "oklch(72% 0.0060 67.7)",
+          "oklch(84% 0.0034 67.7)",
+          "oklch(95% 0.0013 67.7)"
+        ]
+      },
+      "welcome-paper": {
+        "role": "accent",
+        "displayName": "Welcome Paper",
+        "tonalRamp": [
+          "oklch(15% 0.0059 47.3)",
+          "oklch(26% 0.0133 47.3)",
+          "oklch(38% 0.0202 47.3)",
+          "oklch(49% 0.0273 47.3)",
+          "oklch(61% 0.0273 47.3)",
+          "oklch(72% 0.0208 47.3)",
+          "oklch(84% 0.0119 47.3)",
+          "oklch(95% 0.0044 47.3)"
+        ]
+      },
+      "welcome-ink": {
+        "role": "accent",
+        "displayName": "Welcome Ink",
+        "tonalRamp": [
+          "oklch(15% 0.0089 32.3)",
+          "oklch(26% 0.0201 32.3)",
+          "oklch(38% 0.0304 32.3)",
+          "oklch(49% 0.0411 32.3)",
+          "oklch(61% 0.0411 32.3)",
+          "oklch(72% 0.0313 32.3)",
+          "oklch(84% 0.0179 32.3)",
+          "oklch(95% 0.0067 32.3)"
+        ]
+      },
+      "avatar-fill": {
+        "role": "accent",
+        "displayName": "Avatar Pink",
+        "tonalRamp": [
+          "oklch(15% 0.0075 43.1)",
+          "oklch(26% 0.0170 43.1)",
+          "oklch(38% 0.0256 43.1)",
+          "oklch(49% 0.0347 43.1)",
+          "oklch(61% 0.0347 43.1)",
+          "oklch(72% 0.0264 43.1)",
+          "oklch(84% 0.0151 43.1)",
+          "oklch(95% 0.0057 43.1)"
+        ]
+      },
+      "avatar-ink": {
+        "role": "accent",
+        "displayName": "Avatar Brown",
+        "tonalRamp": [
+          "oklch(15% 0.0174 32.6)",
+          "oklch(26% 0.0392 32.6)",
+          "oklch(38% 0.0593 32.6)",
+          "oklch(49% 0.0802 32.6)",
+          "oklch(61% 0.0802 32.6)",
+          "oklch(72% 0.0610 32.6)",
+          "oklch(84% 0.0349 32.6)",
+          "oklch(95% 0.0131 32.6)"
+        ]
+      },
+      "connected": {
+        "role": "status",
+        "displayName": "Connected Green",
+        "tonalRamp": [
+          "oklch(15% 0.0174 155.9)",
+          "oklch(26% 0.0391 155.9)",
+          "oklch(38% 0.0591 155.9)",
+          "oklch(49% 0.0800 155.9)",
+          "oklch(61% 0.0800 155.9)",
+          "oklch(72% 0.0608 155.9)",
+          "oklch(84% 0.0348 155.9)",
+          "oklch(95% 0.0130 155.9)"
+        ]
+      },
+      "connecting": {
+        "role": "status",
+        "displayName": "Connecting Ochre",
+        "tonalRamp": [
+          "oklch(15% 0.0226 75.1)",
+          "oklch(26% 0.0508 75.1)",
+          "oklch(38% 0.0767 75.1)",
+          "oklch(49% 0.1038 75.1)",
+          "oklch(61% 0.1038 75.1)",
+          "oklch(72% 0.0790 75.1)",
+          "oklch(84% 0.0451 75.1)",
+          "oklch(95% 0.0169 75.1)"
+        ]
+      },
+      "error-ink": {
+        "role": "status",
+        "displayName": "Error Red",
+        "tonalRamp": [
+          "oklch(15% 0.0278 29.2)",
+          "oklch(26% 0.0625 29.2)",
+          "oklch(38% 0.0944 29.2)",
+          "oklch(49% 0.1277 29.2)",
+          "oklch(61% 0.1277 29.2)",
+          "oklch(72% 0.0972 29.2)",
+          "oklch(84% 0.0555 29.2)",
+          "oklch(95% 0.0208 29.2)"
+        ]
+      },
+      "error-surface": {
+        "role": "status",
+        "displayName": "Error Paper",
+        "tonalRamp": [
+          "oklch(15% 0.0041 40.5)",
+          "oklch(26% 0.0091 40.5)",
+          "oklch(38% 0.0138 40.5)",
+          "oklch(49% 0.0187 40.5)",
+          "oklch(61% 0.0187 40.5)",
+          "oklch(72% 0.0142 40.5)",
+          "oklch(84% 0.0081 40.5)",
+          "oklch(95% 0.0030 40.5)"
+        ]
+      },
+      "page": {
+        "role": "neutral",
+        "displayName": "Mineral Page",
+        "tonalRamp": [
+          "oklch(15% 0.0011 106.5)",
+          "oklch(26% 0.0024 106.5)",
+          "oklch(38% 0.0036 106.5)",
+          "oklch(49% 0.0049 106.5)",
+          "oklch(61% 0.0049 106.5)",
+          "oklch(72% 0.0037 106.5)",
+          "oklch(84% 0.0021 106.5)",
+          "oklch(95% 0.0008 106.5)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Warm Surface",
+        "tonalRamp": [
+          "oklch(15% 0.0011 95.1)",
+          "oklch(26% 0.0024 95.1)",
+          "oklch(38% 0.0037 95.1)",
+          "oklch(49% 0.0049 95.1)",
+          "oklch(61% 0.0049 95.1)",
+          "oklch(72% 0.0038 95.1)",
+          "oklch(84% 0.0021 95.1)",
+          "oklch(95% 0.0008 95.1)"
+        ]
+      },
+      "rail": {
+        "role": "neutral",
+        "displayName": "Pale Rail",
+        "tonalRamp": [
+          "oklch(15% 0.0016 106.5)",
+          "oklch(26% 0.0036 106.5)",
+          "oklch(38% 0.0054 106.5)",
+          "oklch(49% 0.0073 106.5)",
+          "oklch(61% 0.0073 106.5)",
+          "oklch(72% 0.0056 106.5)",
+          "oklch(84% 0.0032 106.5)",
+          "oklch(95% 0.0012 106.5)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Charcoal",
+        "tonalRamp": [
+          "oklch(15% 0.0016 84.6)",
+          "oklch(26% 0.0036 84.6)",
+          "oklch(38% 0.0054 84.6)",
+          "oklch(49% 0.0073 84.6)",
+          "oklch(61% 0.0073 84.6)",
+          "oklch(72% 0.0055 84.6)",
+          "oklch(84% 0.0032 84.6)",
+          "oklch(95% 0.0012 84.6)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Warm Gray",
+        "tonalRamp": [
+          "oklch(15% 0.0026 89.8)",
+          "oklch(26% 0.0059 89.8)",
+          "oklch(38% 0.0089 89.8)",
+          "oklch(49% 0.0120 89.8)",
+          "oklch(61% 0.0120 89.8)",
+          "oklch(72% 0.0091 89.8)",
+          "oklch(84% 0.0052 89.8)",
+          "oklch(95% 0.0020 89.8)"
+        ]
+      },
+      "divider": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "tonalRamp": [
+          "oklch(15% 0.0022 95.2)",
+          "oklch(26% 0.0050 95.2)",
+          "oklch(38% 0.0075 95.2)",
+          "oklch(49% 0.0101 95.2)",
+          "oklch(61% 0.0101 95.2)",
+          "oklch(72% 0.0077 95.2)",
+          "oklch(84% 0.0044 95.2)",
+          "oklch(95% 0.0017 95.2)"
+        ]
+      },
+      "field-border": {
+        "role": "neutral",
+        "displayName": "Field Border",
+        "tonalRamp": [
+          "oklch(15% 0.0029 88.7)",
+          "oklch(26% 0.0065 88.7)",
+          "oklch(38% 0.0099 88.7)",
+          "oklch(49% 0.0133 88.7)",
+          "oklch(61% 0.0133 88.7)",
+          "oklch(72% 0.0102 88.7)",
+          "oklch(84% 0.0058 88.7)",
+          "oklch(95% 0.0022 88.7)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Welcome introduction on a wide viewport."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Account and linked-device headings."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Conversation rail heading."
+      },
+      "conversation-title": {
+        "displayName": "Conversation Title",
+        "purpose": "Recipient handle in the conversation header."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Messages, field content, and supporting copy."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Standard button labels."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels and account mode switches."
+      },
+      "metadata": {
+        "displayName": "Metadata",
+        "purpose": "Encryption label, transcript dates, and device details."
+      },
+      "timestamp": {
+        "displayName": "Timestamp",
+        "purpose": "Tabular numerals beneath each message."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "button-colors",
+        "value": "background-color 160ms ease, border-color 160ms ease, color 160ms ease",
+        "purpose": "Changes button fills, borders, and text on interaction."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "transition: none !important; scroll-behavior: auto !important;",
+        "purpose": "Removes transitions and smooth scrolling when reduced motion is requested."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "welcome-tight",
+        "value": "50rem"
+      },
+      {
+        "name": "single-pane",
+        "value": "40rem"
+      },
+      {
+        "name": "narrow-welcome",
+        "value": "22rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Passkey Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "A full-width committing action with a trailing arrow.",
+      "html": "<div class=\"ds-auth-form\"><button type=\"button\" class=\"ds-button ds-primary\">Continue with passkey <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"m12 5 7 7-7 7\"></path></svg></button></div>",
+      "css": ".ds-button { display: inline-flex; min-height: 2.625rem; justify-content: center; align-items: center; gap: 0.55rem; padding: 0.5rem 0.9rem; border: 1px solid transparent; border-radius: var(--radius, 10px); background: transparent; font-size: 0.875rem; font-weight: 780; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; }\n.ds-button:hover { background: var(--accent-soft, #f6e5dd); }\n.ds-button:disabled { opacity: 0.64; }\n.ds-button:active:not(:disabled) { border-color: var(--accent, #a6382b); }\n.ds-button { box-sizing: border-box; font-family: var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); line-height: 1.55; cursor: pointer; color: var(--text, #25231f); }\n.ds-button:focus-visible { outline: 2px solid var(--accent, #a6382b); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-button { transition: none; } }\n.ds-button.ds-primary { background: var(--accent, #a6382b); color: #fffaf5; }\n.ds-button.ds-primary:hover:not(:disabled) { background: var(--accent-hover, #8d2d22); }\n.ds-auth-form .ds-primary { justify-content: space-between; min-height: 2.9rem; padding-inline: 0.95rem; margin-top: 0.55rem; }\n.ds-auth-form { max-width: 25rem; }\n.ds-auth-form .ds-primary { width: 100%; margin-top: 0; }"
+    },
+    {
+      "name": "Outlined Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "An outlined utility action shown at the compact device-list height.",
+      "html": "<button type=\"button\" class=\"ds-button ds-secondary ds-compact\">Revoke</button>",
+      "css": ".ds-button { display: inline-flex; min-height: 2.625rem; justify-content: center; align-items: center; gap: 0.55rem; padding: 0.5rem 0.9rem; border: 1px solid transparent; border-radius: var(--radius, 10px); background: transparent; font-size: 0.875rem; font-weight: 780; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; }\n.ds-button:hover { background: var(--accent-soft, #f6e5dd); }\n.ds-button:disabled { opacity: 0.64; }\n.ds-button:active:not(:disabled) { border-color: var(--accent, #a6382b); }\n.ds-button { box-sizing: border-box; font-family: var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); line-height: 1.55; cursor: pointer; color: var(--text, #25231f); }\n.ds-button:focus-visible { outline: 2px solid var(--accent, #a6382b); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-button { transition: none; } }\n.ds-button.ds-secondary { border-color: var(--line-strong, #c6c2b8); background: var(--surface, #fffefa); }\n.ds-button.ds-secondary:hover:not(:disabled) { background: var(--accent-soft, #f6e5dd); border-color: #c08b7d; }\n.ds-compact { min-height: 2.375rem; }"
+    },
+    {
+      "name": "Ghost Icon Button",
+      "kind": "button",
+      "refersTo": "button-ghost-icon",
+      "description": "A named icon-only action used for account utilities.",
+      "html": "<button type=\"button\" class=\"ds-button ds-icon-button\" aria-label=\"Linked devices\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"6\" y=\"2\" width=\"12\" height=\"20\" rx=\"2\" ry=\"2\"></rect><path d=\"M12 18h.01\"></path></svg></button>",
+      "css": ".ds-button { display: inline-flex; min-height: 2.625rem; justify-content: center; align-items: center; gap: 0.55rem; padding: 0.5rem 0.9rem; border: 1px solid transparent; border-radius: var(--radius, 10px); background: transparent; font-size: 0.875rem; font-weight: 780; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; }\n.ds-button:hover { background: var(--accent-soft, #f6e5dd); }\n.ds-button:disabled { opacity: 0.64; }\n.ds-button:active:not(:disabled) { border-color: var(--accent, #a6382b); }\n.ds-button { box-sizing: border-box; font-family: var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); line-height: 1.55; cursor: pointer; color: var(--text, #25231f); }\n.ds-button:focus-visible { outline: 2px solid var(--accent, #a6382b); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-button { transition: none; } }\n.ds-icon-button { width: 2.625rem; padding: 0; flex: none; }"
+    },
+    {
+      "name": "Account Text Action",
+      "kind": "button",
+      "refersTo": "button-account-link",
+      "description": "An underlined action for switching account modes.",
+      "html": "<div class=\"ds-auth-links\"><button type=\"button\">Create an account</button><button type=\"button\">Manage devices</button></div>",
+      "css": ".ds-auth-links { display: flex; flex-wrap: wrap; gap: 0.65rem 1rem; margin-top: 1.3rem; }\n.ds-auth-links button { appearance: none; border: 0; background: none; min-height: 2.375rem; padding: 0; color: var(--accent, #a6382b); text-decoration: underline; text-underline-offset: 0.19em; font-size: 0.8125rem; font-weight: 780; }\n.ds-auth-links button:hover:not(:disabled) { color: var(--accent-hover, #8d2d22); }\n.ds-auth-links { margin-top: 0; }\n.ds-auth-links button { font-family: var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); line-height: 1.55; cursor: pointer; }\n.ds-auth-links button:focus-visible { outline: 2px solid var(--accent, #a6382b); outline-offset: 3px; }"
+    },
+    {
+      "name": "Handle Field",
+      "kind": "input",
+      "refersTo": "input-handle",
+      "description": "A visible form label and muted prefix sit above and within the input.",
+      "html": "<div class=\"ds-handle-preview\"><label for=\"ds-handle-preview\">Handle</label><div class=\"ds-handle-input\"><span aria-hidden=\"true\">@</span><input id=\"ds-handle-preview\" type=\"text\" autocomplete=\"username\" placeholder=\"yourhandle\" maxlength=\"25\"></div></div>",
+      "css": ".ds-handle-preview { font: 500 0.9375rem/1.55 var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); color: var(--text, #25231f); }\n.ds-handle-preview { display: grid; gap: 0.55rem; max-width: 25rem; }\n.ds-handle-preview label { font-size: 0.8125rem; font-weight: 780; }\n.ds-handle-input { display: flex; min-width: 0; align-items: center; gap: 0.35rem; background: var(--surface, #fffefa); border: 1px solid var(--line-strong, #c6c2b8); border-radius: var(--radius, 10px); padding: 0 0.85rem; }\n.ds-handle-input:focus-within { border-color: var(--accent, #a6382b); outline: 2px solid var(--accent-soft, #f6e5dd); }\n.ds-handle-input > span { color: var(--muted, #625f57); }\n.ds-handle-input input { width: 100%; min-height: 2.8rem; padding: 0; border: 0; background: transparent; outline: none; caret-color: var(--accent, #a6382b); }\n.ds-handle-input input::placeholder { color: var(--muted, #625f57); opacity: 1; }\n.ds-handle-input input { font: inherit; color: inherit; box-sizing: border-box; }"
+    },
+    {
+      "name": "Message Composer",
+      "kind": "input",
+      "refersTo": "input-message",
+      "description": "A two-row message field with a bottom-aligned, square send action.",
+      "html": "<div class=\"ds-composer\"><div class=\"ds-composer-row\"><textarea aria-label=\"Message\" placeholder=\"Write a message…\" rows=\"2\"></textarea><button type=\"button\" class=\"ds-button ds-primary ds-icon-button ds-send-button\" aria-label=\"Send message\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"19\" height=\"19\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\"></path><path d=\"m21.854 2.147-10.94 10.939\"></path></svg></button></div></div>",
+      "css": ".ds-composer { font: 500 0.9375rem/1.55 var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); color: var(--text, #25231f); }\n.ds-composer { display: grid; gap: 0.5rem; padding: 0.75rem clamp(1rem, 6vw, 5.25rem) 1.2rem; border-top: 1px solid var(--line, #dedcd4); }\n.ds-composer-row { display: flex; align-items: end; gap: 0.55rem; }\n.ds-composer textarea { display: block; width: 100%; padding: 0.65rem 0.8rem; max-height: 8rem; resize: vertical; border: 1px solid var(--line-strong, #c6c2b8); border-radius: var(--radius, 10px); background: var(--surface, #fffefa); caret-color: var(--accent, #a6382b); }\n.ds-composer textarea::placeholder { color: var(--muted, #625f57); opacity: 1; }\n.ds-composer textarea { box-sizing: border-box; min-width: 0; font: inherit; color: inherit; }\n.ds-button { display: inline-flex; min-height: 2.625rem; justify-content: center; align-items: center; gap: 0.55rem; padding: 0.5rem 0.9rem; border: 1px solid transparent; border-radius: var(--radius, 10px); background: transparent; font-size: 0.875rem; font-weight: 780; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; }\n.ds-button:hover { background: var(--accent-soft, #f6e5dd); }\n.ds-button:disabled { opacity: 0.64; }\n.ds-button:active:not(:disabled) { border-color: var(--accent, #a6382b); }\n.ds-button.ds-primary { background: var(--accent, #a6382b); color: #fffaf5; }\n.ds-button.ds-primary:hover:not(:disabled) { background: var(--accent-hover, #8d2d22); }\n.ds-button { box-sizing: border-box; font-family: var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); line-height: 1.55; cursor: pointer; color: var(--text, #25231f); }\n.ds-icon-button { width: 2.625rem; padding: 0; flex: none; }\n.ds-send-button { min-height: 2.85rem; width: 2.85rem; }\n.ds-composer textarea:focus-visible, .ds-composer .ds-button:focus-visible { outline: 2px solid var(--accent, #a6382b); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-composer .ds-button { transition: none; } }"
+    },
+    {
+      "name": "Conversation Navigation Row",
+      "kind": "nav",
+      "refersTo": "thread-row",
+      "description": "Avatar, handle, and one-line preview with a tinted current state.",
+      "html": "<div class=\"ds-thread-preview\"><button type=\"button\" class=\"ds-thread\" aria-current=\"true\"><span class=\"ds-avatar\" aria-hidden=\"true\">BO</span><span><strong>@recipient</strong><small>You: Hello!</small></span></button></div>",
+      "css": ".ds-thread-preview { font: 500 0.9375rem/1.55 var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); color: var(--text, #25231f); }\n.ds-thread-preview { background: var(--sidebar, #f5f5ef); max-width: 19.75rem; }\n.ds-avatar { display: grid; place-items: center; width: 2.55rem; height: 2.55rem; flex: none; border-radius: 50%; color: #75392d; background: #eccec2; font-size: 0.8125rem; font-weight: 830; }\n.ds-thread { display: flex; align-items: center; gap: 0.72rem; width: 100%; min-width: 0; padding: 0.8rem 1.2rem; border: 0; text-align: left; background: transparent; }\n.ds-thread:hover, .ds-thread[aria-current] { background: var(--accent-soft, #f6e5dd); }\n.ds-thread > span:last-child { display: grid; gap: 0.06rem; min-width: 0; }\n.ds-thread small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted, #625f57); font-size: 0.8125rem; }\n.ds-thread { box-sizing: border-box; font: inherit; color: inherit; cursor: pointer; }\n.ds-thread strong { font-weight: 780; }\n.ds-thread:focus-visible { outline: 2px solid var(--accent, #a6382b); outline-offset: -3px; }"
+    },
+    {
+      "name": "Welcome Card",
+      "kind": "card",
+      "refersTo": "welcome-card",
+      "description": "A shared frame for the warm anchor panel and the account form.",
+      "html": "<article class=\"ds-welcome\"><section class=\"ds-welcome-side\" aria-label=\"About Anchor Chat\"><div class=\"ds-anchor-illustration\" aria-hidden=\"true\"><span class=\"ds-orbit ds-orbit-outer\"></span><span class=\"ds-orbit ds-orbit-inner\"></span><div class=\"ds-anchor-medallion\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"54\" height=\"54\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.35\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 6v16\"></path><path d=\"m19 13 2-1a9 9 0 0 1-18 0l2 1\"></path><path d=\"M9 11h6\"></path><circle cx=\"12\" cy=\"4\" r=\"2\"></circle></svg></div></div><div class=\"ds-welcome-copy\"><h2>Private messaging<br> with passkeys</h2><p>Message by handle with end-to-end encryption. Your passkey lets you sign in on another device.</p></div></section><section class=\"ds-welcome-action\" aria-label=\"Sign in\"><div class=\"ds-auth-form\"><span class=\"ds-action-symbol\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"22\" height=\"22\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\"></path><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"></circle></svg></span><h1>Sign in</h1><p>Enter your handle and unlock your account with a passkey.</p><form><label for=\"ds-card-handle\">Handle</label><div class=\"ds-handle-input\"><span aria-hidden=\"true\">@</span><input id=\"ds-card-handle\" type=\"text\" autocomplete=\"username\" placeholder=\"yourhandle\" maxlength=\"25\"></div><button type=\"button\" class=\"ds-button ds-primary\">Continue with passkey <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"></path><path d=\"m12 5 7 7-7 7\"></path></svg></button></form></div></section></article>",
+      "css": ".ds-welcome { font: 500 0.9375rem/1.55 var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); color: var(--text, #25231f); }\n.ds-welcome { display: grid; grid-template-columns: 1fr 0.96fr; width: min(67rem, calc(100% - 5rem)); min-height: 34rem; margin: clamp(2.25rem, 9vh, 6.25rem) auto 3rem; border: 1px solid var(--line, #dedcd4); border-radius: 16px; overflow: hidden; }\n.ds-welcome-side { display: flex; flex-direction: column; justify-content: space-between; gap: 1.5rem; overflow: hidden; min-width: 0; padding: 2.75rem; color: var(--on-welcome, #492c26); background: var(--welcome, #f0d9ce); }\n.ds-anchor-illustration { display: grid; position: relative; place-items: center; min-height: 16.5rem; isolation: isolate; }\n.ds-orbit { display: block; position: absolute; border: 1px solid #ad7667; border-radius: 50%; pointer-events: none; }\n.ds-orbit-outer { width: 15rem; height: 15rem; opacity: 0.65; }\n.ds-orbit-inner { width: 11.25rem; height: 11.25rem; opacity: 0.85; }\n.ds-anchor-medallion { display: grid; place-items: center; width: 7.75rem; height: 7.75rem; z-index: 1; border-radius: 50%; background: #a6382b; color: #fff9f4; }\n.ds-welcome-copy h2 { font-size: 2.6875rem; line-height: 1.09; letter-spacing: -0.037em; }\n.ds-welcome-copy p { max-width: 34ch; margin-top: 1rem; color: #674238; font-size: 0.9375rem; }\n.ds-welcome-action { display: grid; align-items: center; min-width: 0; padding: 3rem clamp(1.5rem, 6.1vw, 5.25rem); background: var(--surface, #fffefa); }\n.ds-auth-form { width: 100%; max-width: 25rem; margin: 0 auto; }\n.ds-action-symbol { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: var(--radius, 10px); color: var(--accent, #a6382b); background: var(--accent-soft, #f6e5dd); }\n.ds-auth-form h1 { margin: 1.15rem 0 0.35rem; font-size: 2rem; line-height: 1.15; letter-spacing: -0.035em; }\n.ds-auth-form > p { max-width: 34ch; color: var(--muted, #625f57); }\n.ds-auth-form form { display: grid; gap: 0.55rem; margin-top: 1.65rem; }\n.ds-auth-form label { font-size: 0.8125rem; font-weight: 780; }\n.ds-welcome { box-sizing: border-box; width: 100%; margin: 0; }\n.ds-welcome h1, .ds-welcome h2 { font-weight: 780; }\n.ds-welcome h2, .ds-welcome p { margin: 0; }\n.ds-welcome-copy p { margin-top: 1rem; }\n.ds-handle-input { display: flex; min-width: 0; align-items: center; gap: 0.35rem; background: var(--surface, #fffefa); border: 1px solid var(--line-strong, #c6c2b8); border-radius: var(--radius, 10px); padding: 0 0.85rem; }\n.ds-handle-input:focus-within { border-color: var(--accent, #a6382b); outline: 2px solid var(--accent-soft, #f6e5dd); }\n.ds-handle-input > span { color: var(--muted, #625f57); }\n.ds-handle-input input { width: 100%; min-height: 2.8rem; padding: 0; border: 0; background: transparent; outline: none; caret-color: var(--accent, #a6382b); }\n.ds-handle-input input::placeholder { color: var(--muted, #625f57); opacity: 1; }\n.ds-handle-input input { font: inherit; color: inherit; box-sizing: border-box; }\n.ds-button { display: inline-flex; min-height: 2.625rem; justify-content: center; align-items: center; gap: 0.55rem; padding: 0.5rem 0.9rem; border: 1px solid transparent; border-radius: var(--radius, 10px); background: transparent; font-size: 0.875rem; font-weight: 780; transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease; }\n.ds-button:hover { background: var(--accent-soft, #f6e5dd); }\n.ds-button:disabled { opacity: 0.64; }\n.ds-button:active:not(:disabled) { border-color: var(--accent, #a6382b); }\n.ds-button { box-sizing: border-box; font-family: var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); line-height: 1.55; cursor: pointer; color: var(--text, #25231f); }\n.ds-button:focus-visible { outline: 2px solid var(--accent, #a6382b); outline-offset: 3px; }\n@media (prefers-reduced-motion: reduce) { .ds-button { transition: none; } }\n.ds-button.ds-primary { background: var(--accent, #a6382b); color: #fffaf5; }\n.ds-button.ds-primary:hover:not(:disabled) { background: var(--accent-hover, #8d2d22); }\n.ds-auth-form .ds-primary { justify-content: space-between; min-height: 2.9rem; padding-inline: 0.95rem; margin-top: 0.55rem; }\n@media (max-width: 50rem) { .ds-welcome-side { padding: 1.75rem; } .ds-welcome-copy h2 { font-size: 2.125rem; } .ds-welcome-action { padding: 2rem; } }\n@media (max-width: 40rem) { .ds-welcome { grid-template-columns: minmax(0, 1fr); min-height: auto; } .ds-welcome-side { order: 1; display: block; padding: 1.5rem; } .ds-welcome-copy h2 { font-size: 1.125rem; letter-spacing: -0.02em; } .ds-welcome-copy h2 br, .ds-anchor-illustration { display: none; } .ds-welcome-copy p { margin-top: 0.45rem; font-size: 0.875rem; } .ds-welcome-action { padding: 1.5rem; } }\n@media (max-width: 22rem) { .ds-welcome-action, .ds-welcome-side { padding-inline: 1rem; } }"
+    },
+    {
+      "name": "Conversation Bubbles",
+      "kind": "custom",
+      "refersTo": "message-outgoing",
+      "description": "A pair of aligned message bubbles with mirrored lower corners and tabular timestamps.",
+      "html": "<div class=\"ds-transcript-preview\"><div class=\"ds-message-row\" data-outgoing=\"false\"><div class=\"ds-bubble\"><p>Hello!</p><time datetime=\"2026-11-27T15:00:00Z\">10:00 AM</time></div></div><div class=\"ds-message-row\" data-outgoing=\"true\"><div class=\"ds-bubble\"><p>Good to hear from you.</p><time datetime=\"2026-11-27T15:01:00Z\">10:01 AM</time></div></div></div>",
+      "css": ".ds-transcript-preview { font: 500 0.9375rem/1.55 var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); color: var(--text, #25231f); }\n.ds-transcript-preview { display: flex; flex-direction: column; gap: 0.6rem; padding: 1.2rem; max-width: 30rem; background: var(--surface, #fffefa); }\n.ds-message-row { display: flex; min-width: 0; }\n.ds-message-row[data-outgoing=\"true\"] { justify-content: flex-end; }\n.ds-bubble { min-width: 5.25rem; max-width: min(80%, 48ch); padding: 0.6rem 0.85rem 0.5rem; border-radius: 13px 13px 13px 4px; background: var(--sidebar, #f5f5ef); }\n.ds-bubble p { overflow-wrap: anywhere; white-space: pre-wrap; }\n.ds-message-row[data-outgoing=\"true\"] .ds-bubble { background: var(--accent-soft, #f6e5dd); border-radius: 13px 13px 4px 13px; }\n.ds-bubble time { display: block; margin-top: 0.1rem; text-align: right; color: var(--muted, #625f57); font-size: 0.6875rem; font-variant-numeric: tabular-nums; }\n.ds-bubble { box-sizing: border-box; }\n.ds-bubble p { margin: 0; }\n@media (max-width: 40rem) { .ds-bubble { max-width: 87%; } }"
+    },
+    {
+      "name": "Error Notice",
+      "kind": "custom",
+      "refersTo": "notice-error",
+      "description": "A compact inline alert near the action that produced it.",
+      "html": "<p class=\"ds-notice ds-error\" role=\"alert\">The request timed out. Try again.</p>",
+      "css": ".ds-notice { font: 500 0.9375rem/1.55 var(--font, \"Manrope Variable\", \"Segoe UI\", sans-serif); color: var(--text, #25231f); }\n.ds-notice { margin: 0; }\n.ds-notice { padding: 0.65rem 0.85rem; border-radius: 8px; font-size: 0.8125rem; }\n.ds-notice.ds-error { background: var(--danger-surface, #fae9e3); color: var(--danger, #8b251c); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Warm paper and a red anchor",
+    "overview": "Anchor Chat pairs warm, matte surfaces with a single burnt-red action color. The anchor mark brings the warmth of the welcome screen into the workspace. Inside a conversation, the transcript and the current action carry the emphasis.\n\nA single sans-serif gives page titles, handles, and messages a consistent voice. Fine dividers, gentle corners, and restrained line icons support the flow from passkey entry to conversation and device management.",
+    "keyCharacteristics": [
+      "Burnt-red actions on pale mineral surfaces",
+      "A warm welcome panel with a circular anchor and fine concentric rings",
+      "Flat workspace panes separated by thin dividers",
+      "Conversation direction signaled by placement, fill, and a small corner change",
+      "Connection states presented with a colored dot and visible text"
+    ],
+    "rules": [
+      {
+        "name": "The Visible Status Rule",
+        "body": "Pair a connection dot with the state’s visible label.",
+        "section": "colors"
+      },
+      {
+        "name": "The Handle Hierarchy Rule",
+        "body": "Give the handle the strongest type in each conversation header or thread row, with the encryption label or preview directly beneath it.",
+        "section": "typography"
+      },
+      {
+        "name": "The Shared Edge Rule",
+        "body": "Use the divider color where peers meet, and reserve the stronger stroke for fields and outlined buttons.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use the solid burnt-red button for committing actions and the outlined button for supporting actions.",
+      "Do keep a visible label with a connection dot and give icon-only buttons an accessible name.",
+      "Do keep message direction readable through alignment and corner shape as well as fill.",
+      "Do keep the form first and expose a back action in the compact workspace."
+    ],
+    "donts": [
+      "Don't add shadows to the welcome frame, conversation rail, or device rows.",
+      "Don't use the soft-red message fill for incoming bubbles."
+    ]
+  }
+}
