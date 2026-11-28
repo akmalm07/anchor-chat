@@ -34,7 +34,7 @@ To run the browser smoke test, start `npm run dev -- --browser-test` in one term
    ```
 
 4. From the repo root, set `ANCHOR_REGISTRY_ADDRESS` to the deployed address and run `npm run deploy:preview`. The script checks the network, registry, Coinbase Smart Account factory and ERC-4337 EntryPoint before deploying. Set `ANCHOR_PUBLIC_RPC_URL` only if using a different browser-accessible HTTPS Base Sepolia RPC. This endpoint is public browser configuration.
-5. Set the Pimlico API key on the Worker with `npm exec -- wrangler secret put PIMLICO_API_KEY`. You can set the optional `PIMLICO_POLICY_ID` the same way. The Worker accepts sponsorship requests for fresh Coinbase passkey accounts calling this registry’s registration method. Store the API key and deployment credentials outside the repo.
+5. Set the Pimlico API key on the private relay with `npm exec -- wrangler secret put PIMLICO_API_KEY --config wrangler.relay.jsonc`. You can set the optional `PIMLICO_POLICY_ID` the same way. The relay accepts sponsorship requests for fresh Coinbase passkey accounts calling this registry’s registration method. Store the API key and deployment credentials outside the repo.
 6. Open the resulting HTTPS URL and confirm that creating an account produces a successful sponsored user operation on Base Sepolia.
 
 ## Physical-device acceptance
@@ -48,6 +48,7 @@ Use the same HTTPS hostname on two devices signed in to the same passkey provide
 ## Protocol and preview boundaries
 
 - Handles are normalized ASCII and registered on a first-claim basis. The registry stores the normalized handle hash, the smart account owner, the master public key and its version. The browser relies on its application origin and configured Base RPC for current contract state.
+- A separate frontend Worker serves the trusted client and registry configuration. The private relay runs behind a Service binding. The frontend accepts JSON data and WebSocket upgrades from the relay and supplies its own response headers.
 - The PRF result stays in the browser. HKDF derives a deterministic P-256 master signing key scoped to the chain and registry. The master signs 30-day device certificates and revocations. Separate P-256 device signing and ECDH keys handle relay authentication, message signatures and key agreement.
 - Signed messages and AES-GCM associated data bind the sender, intended peer, recipient device, message ID and timestamp. The relay sees routing metadata and can delay or drop delivery. The relay clears each queued payload on acknowledgment and otherwise expires it after seven days. Linked-device copies are best effort.
 - Browser keys use Web Crypto’s non-extractable flag. Hardware backing and complete memory erasure depend on the browser and platform. A fresh device starts with empty history. Recovery requires access to a copy of the original synced passkey.

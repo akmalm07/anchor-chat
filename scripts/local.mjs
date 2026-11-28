@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createPublicClient, createWalletClient, http } from "viem";
 import { foundry } from "viem/chains";
 import { foundryBinary } from "./foundry.mjs";
@@ -59,6 +59,16 @@ async function deployRegistry(client) {
   return receipt.contractAddress;
 }
 
+async function localWorkerConfig(file, address) {
+  const config = JSON.parse(await readFile(file, "utf8"));
+  config.main = resolve(config.main);
+  if (config.assets) config.assets.directory = resolve(config.assets.directory);
+  config.vars = { ANCHOR_MODE: "local", REGISTRY_ADDRESS: address, REGISTRY_RPC_URL: url };
+  const path = join(development, file);
+  await writeFile(path, JSON.stringify(config, null, 2));
+  return path;
+}
+
 try {
   if (!process.argv.includes("--skip-build")) {
     await launch(process.execPath, ["scripts/build.mjs"]).done;
@@ -71,9 +81,10 @@ try {
   ]);
   await Promise.race([waitForChain(client, anvil.child), anvil.done]);
   const address = await deployRegistry(client);
+  const [web, relay] = await Promise.all(["wrangler.jsonc", "wrangler.relay.jsonc"].map(file => localWorkerConfig(file, address)));
   const server = launch(process.execPath, [
-    "node_modules/wrangler/bin/wrangler.js", "dev", "--ip", "127.0.0.1", "--port", "8787", "--persist-to", storage,
-    "--var", "ANCHOR_MODE:local", "--var", `REGISTRY_ADDRESS:${address}`, "--var", `REGISTRY_RPC_URL:${url}`,
+    "node_modules/wrangler/bin/wrangler.js", "dev", "--config", web, "--config", relay,
+    "--ip", "127.0.0.1", "--port", "8787", "--persist-to", storage,
   ], { env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
   console.log("Open http://localhost:8787 for the local Anchor Chat preview.");
   await Promise.race([server.done, anvil.done]);

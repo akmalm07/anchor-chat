@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import web from "../src/worker/web";
+
+const registry = "0x1111111111111111111111111111111111111111";
+const origin = "https://anchor.test";
+const environment = (relay: () => Response) => ({
+  REGISTRY_ADDRESS: registry, REGISTRY_RPC_URL: "https://registry.test/",
+  RELAY: { fetch: async () => relay() },
+}) as unknown as Parameters<typeof web.fetch>[1];
+
+test("the frontend serves registry configuration without consulting the relay", async () => {
+  const response = await web.fetch(new Request(`${origin}/api/config`), environment(() => {
+    throw new Error("Registry configuration belongs to the frontend.");
+  }));
+  assert.deepEqual(await response.json(), { mode: "sepolia", chainId: 84532, registry, rpcUrl: "https://registry.test/" });
+});
+
+test("the frontend accepts relay data with its own content and storage headers", async () => {
+  const response = await web.fetch(new Request(`${origin}/api/users/alice/devices`), environment(() =>
+    Response.json({ devices: [], revocations: [] }, { headers: {
+      "Set-Cookie": "relay-preview=1", "Clear-Site-Data": '"storage"', "Cache-Control": "max-age=300",
+    } })));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { devices: [], revocations: [] });
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(response.headers.has("Set-Cookie"), false);
+  assert.equal(response.headers.has("Clear-Site-Data"), false);
+});
+
+test("the frontend rejects non-JSON relay responses", async () => {
+  const response = await web.fetch(new Request(`${origin}/api/users/alice/devices`), environment(() =>
+    new Response("<html><title>Unexpected document</title></html>", { headers: { "Content-Type": "text/html" } })));
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), { error: "The relay returned an invalid response." });
+});

@@ -35,7 +35,9 @@ function run(args) {
 }
 
 run(["scripts/build.mjs"]);
-run([
-  "node_modules/wrangler/bin/wrangler.js", "deploy",
-  "--var", `REGISTRY_ADDRESS:${registry}`, "--var", `REGISTRY_RPC_URL:${rpc.href}`,
-]);
+for (const config of ["wrangler.relay.jsonc", "wrangler.jsonc"]) {
+  run([
+    "node_modules/wrangler/bin/wrangler.js", "deploy", "--config", config,
+    "--var", `REGISTRY_ADDRESS:${registry}`, "--var", `REGISTRY_RPC_URL:${rpc.href}`,
+  ]);
+}

@@ -1,18 +1,20 @@
 import { publicConfig, type PublicConfig } from "../protocol/wire";
 
-export type Env = {
-  MAILBOX: DurableObjectNamespace;
-  ASSETS: Fetcher;
-  API_LIMIT: RateLimit;
-  SIGNUP_LIMIT: RateLimit;
+export type RegistryEnv = {
   REGISTRY_ADDRESS?: string;
   REGISTRY_RPC_URL?: string;
-  PIMLICO_API_KEY?: string;
-  PIMLICO_POLICY_ID?: string;
   ANCHOR_MODE?: string;
 };
 
-export function configuration(env: Env): PublicConfig {
+export type Env = RegistryEnv & {
+  MAILBOX: DurableObjectNamespace;
+  API_LIMIT: RateLimit;
+  SIGNUP_LIMIT: RateLimit;
+  PIMLICO_API_KEY?: string;
+  PIMLICO_POLICY_ID?: string;
+};
+
+export function configuration(env: RegistryEnv): PublicConfig {
   const local = env.ANCHOR_MODE === "local";
   const port = "8545";
   const rpc = new URL(env.REGISTRY_RPC_URL || "https://sepolia.base.org");
