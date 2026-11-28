@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+.wrangler/
+.anchor-local/
+.env*
+!.env.example
+.dev.vars*
+!.dev.vars.example
+*.tsbuildinfo
+next-env.d.ts
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+playwright-report/
+test-results/
