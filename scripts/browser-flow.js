@@ -2,8 +2,8 @@ async page => {
   const browser = page.context().browser();
   if (!browser) throw new Error("Playwright could not open isolated browser contexts.");
   const contexts = [];
-  const origin = "http://localhost:8787";
-  const linkedOrigin = "http://localhost:8788";
+  const origin = new URL(page.url()).origin;
+  const linkedOrigin = `http://localhost:${Number(new URL(origin).port) + 1}`;
   const suffix = Date.now().toString(36);
   const aliceHandle = "alice" + suffix;
   const bobHandle = "bobby" + suffix;

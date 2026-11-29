@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer, connect } from "node:net";
 
-const origin = "http://localhost:8787";
+const port = Number(process.env.ANCHOR_LOCAL_PORT || 8787);
+const origin = `http://localhost:${port}`;
 const config = await fetch(`${origin}/api/config`, { signal: AbortSignal.timeout(3_000) })
   .then(response => response.ok ? response.json() : null)
   .catch(() => null);
@@ -13,13 +14,13 @@ if (config?.mode !== "local") throw new Error("Start `npm run dev -- --browser-t
 const connections = new Set();
 const proxy = createServer(client => {
   connections.add(client);
-  const upstream = connect(8787, "127.0.0.1");
+  const upstream = connect(port, "127.0.0.1");
   client.on("close", () => { connections.delete(client); upstream.destroy(); });
   client.on("error", () => upstream.destroy());
   upstream.on("error", () => client.destroy());
   client.pipe(upstream).pipe(client);
 });
-proxy.listen(8788, "127.0.0.1");
+proxy.listen(port + 1, "127.0.0.1");
 await once(proxy, "listening");
 
 const name = `anchor-smoke-${process.pid}`;

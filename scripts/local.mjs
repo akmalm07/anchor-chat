@@ -10,6 +10,7 @@ const storage = join(development, "cloudflare");
 const state = join(development, "chain.json");
 const registryFile = join(development, "registry.json");
 const url = "http://localhost:8545";
+const port = process.env.ANCHOR_LOCAL_PORT || "8787";
 const processes = new Set();
 
 function launch(command, args, options = {}) {
@@ -84,9 +85,9 @@ try {
   const [web, relay] = await Promise.all(["wrangler.jsonc", "wrangler.relay.jsonc"].map(file => localWorkerConfig(file, address)));
   const server = launch(process.execPath, [
     "node_modules/wrangler/bin/wrangler.js", "dev", "--config", web, "--config", relay,
-    "--ip", "127.0.0.1", "--port", "8787", "--persist-to", storage,
+    "--ip", "127.0.0.1", "--port", port, "--persist-to", storage,
   ], { env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
-  console.log("Open http://localhost:8787 for the local Anchor Chat preview.");
+  console.log(`Open http://localhost:${port} for the local Anchor Chat preview.`);
   await Promise.race([server.done, anvil.done]);
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
