@@ -4,7 +4,7 @@ import { encodeFunctionData, http, type Address, type Hex } from "viem";
 import { importMaster, sign, verifyCertificate, verifyRevocation, type Device } from "@/protocol/crypto";
 import { handleHash, prekeyClaimBytes, scopeFor } from "@/protocol/encoding";
 import { readAccount, readIdentity, registryAbi, registryClient } from "@/protocol/registry";
-import { committedDevices, isCommittedDevice, type DeviceListBody } from "@/protocol/device-list";
+import { committedDevices, deviceEntry, isCommittedDevice, type DeviceListBody } from "@/protocol/device-list";
 import { b64, CERT_TTL, directory, now, publicConfig, type Certificate, type PublicConfig, type Revocation } from "@/protocol/wire";
 import { recordDeviceTrust } from "./storage";
 import type { RecoveryUpdate } from "@/protocol/recovery";
@@ -70,9 +70,12 @@ export function submitRecovery(body: RecoveryUpdate, signature: string) {
 }
 
 export async function claimPrekey(config: PublicConfig, sender: Device, target: Certificate) {
-  const signature = await sign(sender.signing, prekeyClaimBytes(scopeFor(config), sender.cert, target.handle, target.deviceId));
+  const targetCertificateHash = deviceEntry(config, target).certificateHash;
+  const signature = await sign(sender.signing, prekeyClaimBytes(
+    scopeFor(config), deviceEntry(config, sender.cert).certificateHash, targetCertificateHash,
+  ));
   const result = z.object({ key: b64(43) }).parse(await request(`/api/users/${target.handle}/prekey`, {
-    sender: sender.cert, targetDeviceId: target.deviceId, signature,
+    sender: sender.cert, targetDeviceId: target.deviceId, targetCertificateHash, signature,
   }));
   if (!target.prekeys.includes(result.key)) throw new Error("The relay prekey does not match the device certificate.");
   return result.key;

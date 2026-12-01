@@ -69,6 +69,7 @@ export type PacketHeader = MessageHeader & EnvelopeTarget;
 export const prekeyClaim = z.strictObject({
   sender: certificate,
   targetDeviceId: uuid,
+  targetCertificateHash: z.string().regex(/^0x[0-9a-f]{64}$/),
   signature,
 });
 

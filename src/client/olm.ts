@@ -1,6 +1,7 @@
 import initialize, { enroll, encrypt, decrypt } from "../../public/olm/anchor_olm.js";
 import { base64, packetBytes, scopeFor, unbase64, utf8 } from "@/protocol/encoding";
 import { importDeviceSigner, sign, verify, type Device } from "@/protocol/crypto";
+import { deviceEntry } from "@/protocol/device-list";
 import { MAX_TEXT_BYTES, type Certificate, type Envelope, type Packet, type PacketHeader, type PublicConfig } from "@/protocol/wire";
 import { claimPrekey } from "./api";
 import { readRatchets, saveMessage } from "./storage";
@@ -29,7 +30,8 @@ export async function encryptForDevice(config: PublicConfig, header: PacketHeade
   if (!plaintext.length || plaintext.length > MAX_TEXT_BYTES) throw new Error("The message must be between 1 and 4,096 bytes.");
   try {
     return await deviceLock(sender, async () => {
-      const { account, pair } = await readRatchets(sender, target.deviceId);
+      const peer = deviceEntry(config, target).certificateHash;
+      const { account, pair } = await readRatchets(sender, peer);
       const prekey = pair ? undefined : standard(await claimPrekey(config, sender, target));
       const outcome = JSON.parse(encrypt(pair?.sessions[pair.active], account, standard(target.devicePubKey), prekey, plaintext)) as Sent;
       const sessionId = urlSafe(outcome.sessionId);
@@ -38,7 +40,7 @@ export async function encryptForDevice(config: PublicConfig, header: PacketHeade
       };
       const signature = await sign(sender.signing, packetBytes(scopeFor(config), { ...header, ...sealed }));
       await saveMessage(sender, undefined, {
-        peer: target.deviceId, pair: { active: sessionId, sessions: { ...pair?.sessions, [sessionId]: JSON.stringify(outcome.session) } },
+        peer, pair: { active: sessionId, sessions: { ...pair?.sessions, [sessionId]: JSON.stringify(outcome.session) } },
       });
       return { targetHandle: target.handle, targetDeviceId: target.deviceId, ...sealed, signature };
     });
@@ -59,7 +61,8 @@ export async function receiveOlm(config: PublicConfig, packet: Packet, receiver:
   await ready();
   return deviceLock(receiver, async () => {
     const id = `${packet.senderHandle}:${packet.messageId}`;
-    const { account, pair, duplicate } = await readRatchets(receiver, sender.deviceId, id);
+    const peer = deviceEntry(config, sender).certificateHash;
+    const { account, pair, duplicate } = await readRatchets(receiver, peer, id);
     if (duplicate) return null;
     const existing = pair?.sessions[packet.sessionId];
     if (!existing && Object.keys(pair?.sessions ?? {}).length >= 2) throw new Error("Too many sessions for this device pair.");
@@ -68,15 +71,23 @@ export async function receiveOlm(config: PublicConfig, packet: Packet, receiver:
     if (urlSafe(outcome.sessionId) !== packet.sessionId) throw new Error("The authenticated session ID does not match.");
     const plaintext = Uint8Array.from(outcome.plaintext);
     outcome.plaintext.fill(0);
+    let text: string;
+    try {
+      text = new TextDecoder("utf-8", { fatal: true }).decode(plaintext);
+    } finally {
+      plaintext.fill(0);
+    }
     const message = {
       id, peer: packet.senderHandle === receiver.cert.handle ? packet.recipientHandle : packet.senderHandle,
       sender: packet.senderHandle, timestamp: packet.timestamp,
-      text: new TextDecoder("utf-8", { fatal: true }).decode(plaintext),
+      text,
     };
-    plaintext.fill(0);
     await saveMessage(receiver, message, {
-      peer: sender.deviceId, account: outcome.account ? JSON.stringify(outcome.account) : undefined,
-      pair: { active: packet.sessionId, sessions: { ...pair?.sessions, [packet.sessionId]: JSON.stringify(outcome.session) } },
+      peer, account: outcome.account ? JSON.stringify(outcome.account) : undefined,
+      pair: {
+        active: pair && pair.active < packet.sessionId ? pair.active : packet.sessionId,
+        sessions: { ...pair?.sessions, [packet.sessionId]: JSON.stringify(outcome.session) },
+      },
     });
     return message;
   });

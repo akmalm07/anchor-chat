@@ -22,8 +22,8 @@ interface ChatDB extends DBSchema {
   } };
 }
 
-const database = () => openDB<ChatDB>("anchor-chat-v1", 4, {
-  upgrade(db, previous) {
+const database = () => openDB<ChatDB>("anchor-chat-v1", 5, {
+  upgrade(db, previous, _next, transaction) {
     if (previous < 1) {
       db.createObjectStore("identity");
       db.createObjectStore("messages", { keyPath: "id" });
@@ -31,6 +31,10 @@ const database = () => openDB<ChatDB>("anchor-chat-v1", 4, {
     if (previous < 2) db.createObjectStore("deviceTrust");
     if (previous < 3) db.createObjectStore("ratchets");
     if (previous < 4) db.createObjectStore("contacts");
+    if (previous >= 3 && previous < 5) {
+      const store = transaction.objectStore("ratchets");
+      void store.delete(IDBKeyRange.bound("olm-peer:", "olm-peer;")).catch(() => transaction.abort());
+    }
   },
 });
 
@@ -41,7 +45,12 @@ export async function readContactPin(key: string) {
 
 export async function saveContactPin(key: string, fingerprint: string) {
   const db = await database();
-  try { await db.put("contacts", fingerprint, key); } finally { db.close(); }
+  try {
+    const tx = db.transaction("contacts", "readwrite", { durability: "strict" });
+    await Promise.all([tx.store.put(fingerprint, key), tx.done]);
+  } finally {
+    db.close();
+  }
 }
 
 export function advanceDeviceTrust(
@@ -64,7 +73,7 @@ export function advanceDeviceTrust(
 export async function recordDeviceTrust(key: string, next: ChatDB["deviceTrust"]["value"], time: number) {
   const db = await database();
   try {
-    const tx = db.transaction("deviceTrust", "readwrite");
+    const tx = db.transaction("deviceTrust", "readwrite", { durability: "strict" });
     const saved = advanceDeviceTrust(await tx.store.get(key), next, time);
     await tx.store.put(saved, key);
     await tx.done;
@@ -87,7 +96,7 @@ export async function activateDevice(scope: string, device: Device, account: str
   const initial = await seal(device, "olm-account", account);
   const db = await database();
   try {
-    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite");
+    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite", { durability: "strict" });
     await tx.objectStore("ratchets").clear();
     await Promise.all([
       tx.objectStore("messages").clear(), tx.objectStore("identity").put({ scope, device }, "active"),
@@ -101,7 +110,7 @@ export async function activateDevice(scope: string, device: Device, account: str
 export async function clearDevice(deviceId: string) {
   const db = await database();
   try {
-    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite");
+    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite", { durability: "strict" });
     if ((await tx.objectStore("identity").get("active"))?.device.cert.deviceId === deviceId) {
       await Promise.all([tx.objectStore("identity").clear(), tx.objectStore("messages").clear(), tx.objectStore("ratchets").clear()]);
     }
@@ -126,14 +135,21 @@ async function seal(device: Device, id: string, value: string): Promise<StoredMe
   return { id, iv: base64(iv), sealed: base64(new Uint8Array(encrypted)) };
 }
 
-async function openSealed(device: Device, item: StoredMessage) {
-  const plaintext = await crypto.subtle.decrypt({
-    name: "AES-GCM", iv: unbase64(item.iv), additionalData: utf8(item.id),
-  }, device.history, unbase64(item.sealed));
-  return new TextDecoder("utf-8", { fatal: true }).decode(plaintext);
+async function openSealed(device: Device, item: StoredMessage, expectedId = item.id) {
+  if (item.id !== expectedId) throw new Error("Encrypted state does not match its storage record.");
+  const plaintext = new Uint8Array(await crypto.subtle.decrypt({
+    name: "AES-GCM", iv: unbase64(item.iv), additionalData: utf8(expectedId),
+  }, device.history, unbase64(item.sealed)));
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(plaintext);
+  } finally {
+    plaintext.fill(0);
+  }
 }
 
 export type DevicePair = { active: string; sessions: Record<string, string> };
+const peerRecord = (peer: string) => `olm-certified-peer:${peer}`;
+
 export async function readRatchets(device: Device, peer: string, messageId?: string) {
   const db = await database();
   try {
@@ -141,13 +157,13 @@ export async function readRatchets(device: Device, peer: string, messageId?: str
     const [identity, account, pair, known] = await Promise.all([
       tx.objectStore("identity").get("active"),
       tx.objectStore("ratchets").get("olm-account"),
-      tx.objectStore("ratchets").get(`olm-peer:${peer}`),
+      tx.objectStore("ratchets").get(peerRecord(peer)),
       messageId ? tx.objectStore("messages").getKey(messageId) : undefined,
     ]);
     if (identity?.device.cert.deviceId !== device.cert.deviceId || !account) throw new Error("Device encryption state is unavailable. Sign in again.");
     return {
-      account: await openSealed(device, account),
-      pair: pair ? JSON.parse(await openSealed(device, pair)) as DevicePair : undefined,
+      account: await openSealed(device, account, "olm-account"),
+      pair: pair ? JSON.parse(await openSealed(device, pair, peerRecord(peer))) as DevicePair : undefined,
       duplicate: known !== undefined,
     };
   } finally {
@@ -158,21 +174,29 @@ export async function readRatchets(device: Device, peer: string, messageId?: str
 export async function saveMessage(device: Device, message?: Message, state?: { peer: string; pair: DevicePair; account?: string }) {
   const [savedMessage, pair, account] = await Promise.all([
     message && seal(device, message.id, JSON.stringify(message)),
-    state && seal(device, `olm-peer:${state.peer}`, JSON.stringify(state.pair)),
+    state && seal(device, peerRecord(state.peer), JSON.stringify(state.pair)),
     state?.account && seal(device, "olm-account", state.account),
   ]);
   const db = await database();
   try {
-    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite");
-    const active = await tx.objectStore("identity").get("active");
-    if (active?.device.cert.deviceId !== device.cert.deviceId) throw new Error("This device has signed out.");
-    const messages = tx.objectStore("messages");
-    if (savedMessage && !await messages.getKey(savedMessage.id)) {
-      await messages.add(savedMessage);
+    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite", { durability: "strict" });
+    const done = tx.done;
+    void done.catch(() => {});
+    try {
+      const active = await tx.objectStore("identity").get("active");
+      if (active?.device.cert.deviceId !== device.cert.deviceId) throw new Error("This device has signed out.");
+      const messages = tx.objectStore("messages");
+      if (savedMessage && !await messages.getKey(savedMessage.id)) {
+        await messages.add(savedMessage);
+      }
+      if (pair) await tx.objectStore("ratchets").put(pair, pair.id);
+      if (account) await tx.objectStore("ratchets").put(account, account.id);
+      await done;
+    } catch (error) {
+      try { tx.abort(); } catch { /* The transaction may already be closed. */ }
+      await done.catch(() => {});
+      throw error;
     }
-    if (pair) await tx.objectStore("ratchets").put(pair, pair.id);
-    if (account) await tx.objectStore("ratchets").put(account, account.id);
-    await tx.done;
   } finally {
     db.close();
   }

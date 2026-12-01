@@ -70,10 +70,16 @@ async page => {
     await signUp(alice, aliceHandle);
     await signUp(bob, bobHandle);
 
-    await startChat(alice, bobHandle);
-    await send(alice, "Verified live delivery");
-    await openThread(bob, aliceHandle);
-    await received(bob, "Verified live delivery");
+    await Promise.all([startChat(alice, bobHandle), startChat(bob, aliceHandle)]);
+    await Promise.all([send(alice, "Verified live delivery"), send(bob, "Verified reverse delivery")]);
+    await Promise.all([received(bob, "Verified live delivery"), received(alice, "Verified reverse delivery")]);
+    const secondTab = await bob.context().newPage();
+    await secondTab.goto(origin);
+    await waitConnected(secondTab);
+    await openThread(secondTab, aliceHandle);
+    await Promise.all([send(bob, "Concurrent send from the first tab"), send(secondTab, "Concurrent send from the second tab")]);
+    await Promise.all([received(alice, "Concurrent send from the first tab"), received(alice, "Concurrent send from the second tab")]);
+    await secondTab.close();
     await bob.goto("about:blank");
     await send(alice, "Verified queued delivery");
     await bob.goto(origin);
@@ -188,7 +194,7 @@ async page => {
     await bob.getByRole("button", { name: "Close", exact: true }).click();
     await send(bob, "Verified replacement identity");
     await received(alice, "Verified replacement identity");
-    return "Passed signup, live and offline Olm delivery, revocation, stale relay rejection, QR verification, passkey recovery, and explicit identity re-verification.";
+    return "Passed signup, concurrent and offline Olm delivery, multi-tab sending, revocation, stale relay rejection, QR verification, passkey recovery, and explicit identity re-verification.";
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }

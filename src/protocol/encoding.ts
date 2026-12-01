@@ -44,8 +44,8 @@ function packetFields(packet: PacketHeader) {
   ];
 }
 
-export function prekeyClaimBytes(scope: string, sender: CertificateBody, target: string, deviceId: string) {
-  return canonical("claim-olm-prekey", scope, [sender.handle, sender.deviceId, target, deviceId]);
+export function prekeyClaimBytes(scope: string, senderHash: string, targetHash: string) {
+  return canonical("claim-olm-prekey/v2", scope, [senderHash, targetHash]);
 }
 
 export function packetBytes(scope: string, packet: Omit<Packet, "signature">) {

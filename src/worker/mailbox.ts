@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { importDeviceSigner, importMaster, verify, verifyCertificate, verifyRevocation } from "../protocol/crypto";
 import { base64, challengeBytes, handleHash, packetBytes, prekeyClaimBytes, scopeFor, utf8 } from "../protocol/encoding";
-import { isCommittedDevice } from "../protocol/device-list";
+import { deviceEntry, isCommittedDevice } from "../protocol/device-list";
 import { readAccount, readIdentity } from "../protocol/registry";
 import {
   AUTH_TTL, MAX_DEVICES, MAX_FRAME_BYTES, QUEUE_TTL, certificate, clientFrame, handle, now, packet,
@@ -106,24 +106,27 @@ export class UserMailboxDO extends DurableObject<Env> {
   }
 
   private async claimPrekey(user: string, request: Request) {
-    const { sender, targetDeviceId, signature } = parseBody(prekeyClaim.safeParse(await readJson(request)));
+    const { sender, targetDeviceId, targetCertificateHash, signature } = parseBody(prekeyClaim.safeParse(await readJson(request)));
     const config = this.config;
     const scope = scopeFor(config);
     const target = this.storedDevice(targetDeviceId);
-    if (!target) throw new HttpError(404, "The target device is unavailable.");
+    if (!target || targetCertificateHash !== deviceEntry(config, target).certificateHash) throw new HttpError(404, "The target device is unavailable.");
+    const senderHash = deviceEntry(config, sender).certificateHash;
+    const claimId = `cert:${senderHash}`;
     const sourceRead = readAccount(config, sender.handle);
     const [source, recipient] = await Promise.all([sourceRead, sender.handle === user ? sourceRead : readAccount(config, user)]);
     if (!source || !recipient || !isCommittedDevice(config, source.list.entries, sender, now()) ||
         !isCommittedDevice(config, recipient.list.entries, target, now()) ||
         !await verifyCertificate(scope, sender, await importMaster(source.masterPubKey), sender.handle, source.keyVersion) ||
         !await verify(await importDeviceSigner(sender.signingPubKey), signature,
-          prekeyClaimBytes(scope, sender, user, targetDeviceId))) {
+          prekeyClaimBytes(scope, senderHash, targetCertificateHash))) {
       throw new HttpError(403, "The prekey claim is unauthorized.");
     }
-    if (!this.storedDevice(targetDeviceId)) throw new HttpError(404, "The target device is unavailable.");
+    const current = this.storedDevice(targetDeviceId);
+    if (!current || targetCertificateHash !== deviceEntry(config, current).certificateHash) throw new HttpError(404, "The target device is unavailable.");
     const index = this.ctx.storage.transactionSync(() => {
       const claimed = this.sql.exec<{ key_index: number }>(
-        "SELECT key_index FROM prekey_claims WHERE target = ? AND sender = ?", targetDeviceId, sender.deviceId,
+        "SELECT key_index FROM prekey_claims WHERE target = ? AND sender = ?", targetDeviceId, claimId,
       ).toArray()[0];
       if (claimed) return claimed.key_index;
       const used = new Set(this.sql.exec<{ key_index: number }>(
@@ -131,7 +134,7 @@ export class UserMailboxDO extends DurableObject<Env> {
       ).toArray().map(entry => entry.key_index));
       const available = target.prekeys.findIndex((_key, i) => !used.has(i));
       if (available < 0) throw new HttpError(409, "This device needs fresh encryption keys. Ask its owner to sign in again.");
-      this.sql.exec("INSERT INTO prekey_claims VALUES (?, ?, ?)", targetDeviceId, sender.deviceId, available);
+      this.sql.exec("INSERT INTO prekey_claims VALUES (?, ?, ?)", targetDeviceId, claimId, available);
       return available;
     });
     return json({ key: target.prekeys[index] });
