@@ -1,11 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { importDeviceSigner, importMaster, verify, verifyCertificate, verifyRevocation } from "../protocol/crypto";
-import { base64, challengeBytes, handleHash, packetBytes, scopeFor, utf8 } from "../protocol/encoding";
-import { readIdentity } from "../protocol/registry";
+import { base64, challengeBytes, handleHash, packetBytes, prekeyClaimBytes, scopeFor, utf8 } from "../protocol/encoding";
+import { deviceEntry } from "../protocol/device-list";
+import { readAccount, readIdentity } from "../protocol/registry";
 import {
   AUTH_TTL, MAX_DEVICES, MAX_FRAME_BYTES, QUEUE_TTL, certificate, clientFrame, handle, now, packet,
-  revocation, uuid, type Certificate, type Packet, type SendFrame, type ServerFrame,
+  prekeyClaim, revocation, uuid, type Certificate, type Packet, type SendFrame, type ServerFrame,
 } from "../protocol/wire";
 import { configuration, errorResponse, HttpError, json, parseBody, readJson, type Env } from "./environment";
 
@@ -39,6 +40,10 @@ export class UserMailboxDO extends DurableObject<Env> {
       );
       CREATE INDEX IF NOT EXISTS queue_expiry ON queue(expires);
       CREATE INDEX IF NOT EXISTS queue_payload ON queue(target) WHERE payload IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS prekey_claims (
+        target TEXT NOT NULL, sender TEXT NOT NULL, key_index INTEGER NOT NULL,
+        PRIMARY KEY (target, sender), UNIQUE (target, key_index)
+      );
     `);
   }
 
@@ -60,6 +65,7 @@ export class UserMailboxDO extends DurableObject<Env> {
 
   private removeDevice(id: string) {
     this.sql.exec("DELETE FROM devices WHERE id = ?", id);
+    this.sql.exec("DELETE FROM prekey_claims WHERE target = ?", id);
     this.sql.exec("UPDATE queue SET payload = NULL WHERE target = ?", id);
     for (const socket of this.ctx.getWebSockets(id)) this.close(socket, 4403, "Device is no longer active.");
   }
@@ -90,12 +96,43 @@ export class UserMailboxDO extends DurableObject<Env> {
         if (request.method === "POST") return await this.addDevice(second, request);
       }
       if (third === "revoke" && !fourth && request.method === "POST") return await this.revokeDevice(second, request);
+      if (third === "prekey" && !fourth && request.method === "POST") return await this.claimPrekey(second, request);
       if (third === "socket" && request.method === "GET" && uuid.safeParse(fourth).success &&
           request.headers.get("Upgrade")?.toLowerCase() === "websocket") return await this.upgrade(second, fourth);
       throw new HttpError(404, "Unknown mailbox operation.");
     } catch (error) {
       return errorResponse(error);
     }
+  }
+
+  private async claimPrekey(user: string, request: Request) {
+    const { sender, targetDeviceId, signature } = parseBody(prekeyClaim.safeParse(await readJson(request)));
+    const config = this.config;
+    const scope = scopeFor(config);
+    const target = this.storedDevice(targetDeviceId);
+    if (!target) throw new HttpError(404, "The target device is unavailable.");
+    const source = await readAccount(config, sender.handle);
+    if (!source || !source.list.entries.some(entry => entry.certificateHash === deviceEntry(config, sender).certificateHash) ||
+        !await verifyCertificate(scope, sender, await importMaster(source.masterPubKey), sender.handle, source.keyVersion) ||
+        !await verify(await importDeviceSigner(sender.signingPubKey), signature,
+          prekeyClaimBytes(scope, sender, user, targetDeviceId))) {
+      throw new HttpError(403, "The prekey claim is unauthorized.");
+    }
+    if (!this.storedDevice(targetDeviceId)) throw new HttpError(404, "The target device is unavailable.");
+    const index = this.ctx.storage.transactionSync(() => {
+      const claimed = this.sql.exec<{ key_index: number }>(
+        "SELECT key_index FROM prekey_claims WHERE target = ? AND sender = ?", targetDeviceId, sender.deviceId,
+      ).toArray()[0];
+      if (claimed) return claimed.key_index;
+      const used = new Set(this.sql.exec<{ key_index: number }>(
+        "SELECT key_index FROM prekey_claims WHERE target = ?", targetDeviceId,
+      ).toArray().map(entry => entry.key_index));
+      const available = target.prekeys.findIndex((_key, i) => !used.has(i));
+      if (available < 0) throw new HttpError(409, "This device needs fresh encryption keys. Ask its owner to sign in again.");
+      this.sql.exec("INSERT INTO prekey_claims VALUES (?, ?, ?)", targetDeviceId, sender.deviceId, available);
+      return available;
+    });
+    return json({ key: target.prekeys[index] });
   }
 
   private async addDevice(user: string, request: Request) {
@@ -259,7 +296,7 @@ export class UserMailboxDO extends DurableObject<Env> {
       if (!await verify(signer, item.signature, packetBytes(scope, item))) throw new HttpError(401, "Invalid message signature.");
     }
     if (!this.storedDevice(cert.deviceId)) throw new HttpError(403, "Device is no longer active.");
-    const remote = this.env.MAILBOX.getByName(handleHash(frame.recipientHandle));
+    const remote = this.env.MAILBOX.getByName(`${scopeFor(this.config)}:${handleHash(frame.recipientHandle)}`);
     const response = await remote.fetch(`https://mailbox.internal/deliver/${frame.recipientHandle}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ packets: peerPackets, sender: cert }),

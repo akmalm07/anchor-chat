@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { createBundlerClient, toCoinbaseSmartAccount, toWebAuthnAccount } from "viem/account-abstraction";
 import { encodeFunctionData, http, type Address, type Hex } from "viem";
-import { importMaster, verifyCertificate, verifyRevocation } from "@/protocol/crypto";
-import { handleHash, scopeFor } from "@/protocol/encoding";
+import { importMaster, sign, verifyCertificate, verifyRevocation, type Device } from "@/protocol/crypto";
+import { handleHash, prekeyClaimBytes, scopeFor } from "@/protocol/encoding";
 import { readAccount, readIdentity, registryAbi, registryClient } from "@/protocol/registry";
 import { committedDevices, type DeviceListBody } from "@/protocol/device-list";
-import { CERT_TTL, directory, now, publicConfig, type Certificate, type PublicConfig, type Revocation } from "@/protocol/wire";
+import { b64, CERT_TTL, directory, now, publicConfig, type Certificate, type PublicConfig, type Revocation } from "@/protocol/wire";
 import { recordDeviceTrust } from "./storage";
 
 async function request(path: string, body?: unknown): Promise<unknown> {
@@ -45,6 +45,14 @@ export function submitDeviceList(body: DeviceListBody, signature: string) {
   return request("/api/device-list", { ...body, signature });
 }
 
+export async function claimPrekey(config: PublicConfig, sender: Device, target: Certificate) {
+  const signature = await sign(sender.signing, prekeyClaimBytes(scopeFor(config), sender.cert, target.handle, target.deviceId));
+  const result = z.object({ key: b64(43) }).parse(await request(`/api/users/${target.handle}/prekey`, {
+    sender: sender.cert, targetDeviceId: target.deviceId, signature,
+  }));
+  if (!target.prekeys.includes(result.key)) throw new Error("The relay prekey does not match the device certificate.");
+  return result.key;
+}
 export async function verifiedDirectory(config: PublicConfig, user: string) {
   const [identity, result] = await Promise.all([
     readAccount(config, user), request(`/api/users/${user}/devices`),

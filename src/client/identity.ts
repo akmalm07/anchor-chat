@@ -7,6 +7,7 @@ import { now, type Certificate, type PublicConfig } from "@/protocol/wire";
 import { publishDevice, publishRevocation, registerIdentity, submitDeviceList, verifiedDirectory } from "./api";
 import { createPasskey, deriveMaster, readPasskeySeed } from "./passkeys";
 import { activateDevice } from "./storage";
+import { enrollOlm } from "./olm";
 
 async function updateDeviceList(config: PublicConfig, user: string, master: MasterIdentity, add?: Certificate, remove?: string) {
   const account = await readAccount(config, user);
@@ -43,12 +44,13 @@ export async function signUp(config: PublicConfig, user: string, onRegistration:
   const { seed, owner } = await createPasskey(user);
   const scope = scopeFor(config);
   const master = await deriveMaster(seed, scope);
-  const device = await issueDevice(scope, user, 1, master);
+  const olm = await enrollOlm();
+  const device = await issueDevice(scope, user, 1, master, olm);
   onRegistration();
   await registerIdentity(config, device.cert, master.publicKey, owner);
   await publishDevice(device.cert);
   await updateDeviceList(config, user, master, device.cert);
-  await activateDevice(scope, device);
+  await activateDevice(scope, device, olm.account);
   return device;
 }
 
@@ -65,10 +67,11 @@ async function unlock(config: PublicConfig, user: string) {
 
 export async function signIn(config: PublicConfig, user: string): Promise<Device> {
   const { master, scope, keyVersion } = await unlock(config, user);
-  const device = await issueDevice(scope, user, keyVersion, master);
+  const olm = await enrollOlm();
+  const device = await issueDevice(scope, user, keyVersion, master, olm);
   await publishDevice(device.cert);
   await updateDeviceList(config, user, master, device.cert);
-  await activateDevice(scopeFor(config), device);
+  await activateDevice(scopeFor(config), device, olm.account);
   return device;
 }
 

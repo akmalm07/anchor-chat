@@ -5,7 +5,7 @@ import { deriveMaster } from "../src/client/passkeys";
 import { advanceDeviceTrust, recordDeviceTrust } from "../src/client/storage";
 import { issueDevice } from "../src/protocol/crypto";
 import { committedDevices, deviceEntry, onChainEntries } from "../src/protocol/device-list";
-import { scopeFor } from "../src/protocol/encoding";
+import { base64, scopeFor } from "../src/protocol/encoding";
 import { now, type PublicConfig } from "../src/protocol/wire";
 
 const config = {
@@ -15,8 +15,9 @@ const config = {
 test("a relay directory can neither restore a removed certificate nor omit an active one", async () => {
   const scope = scopeFor(config);
   const master = await deriveMaster(new Uint8Array(32).fill(7), scope);
-  const active = (await issueDevice(scope, "alice", 1, master)).cert;
-  const removed = (await issueDevice(scope, "alice", 1, master)).cert;
+  const olm = { identity: base64(new Uint8Array(32)), prekeys: Array.from({ length: 32 }, (_, index) => base64(new Uint8Array(32).fill(index))) };
+  const active = (await issueDevice(scope, "alice", 1, master, olm)).cert;
+  const removed = (await issueDevice(scope, "alice", 1, master, olm)).cert;
   const entries = onChainEntries([deviceEntry(config, active)]);
   assert.deepEqual(committedDevices(config, entries, [removed, active], now()), [active]);
   assert.throws(() => committedDevices(config, entries, [removed], now()), /Sending is paused/);

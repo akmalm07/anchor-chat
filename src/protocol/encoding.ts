@@ -25,7 +25,7 @@ function canonical(label: string, scope: string, fields: readonly (number | stri
 export function certificateBytes(scope: string, cert: CertificateBody) {
   return canonical("device-certificate", scope, [
     cert.version, cert.userId, cert.handle, cert.deviceId, cert.devicePubKey,
-    cert.signingPubKey, cert.keyVersion, cert.issuedAt, cert.expiresAt,
+    cert.signingPubKey, cert.keyVersion, cert.issuedAt, cert.expiresAt, ...cert.prekeys,
   ]);
 }
 
@@ -44,10 +44,12 @@ function packetFields(packet: PacketHeader) {
   ];
 }
 
-export function packetAad(scope: string, packet: PacketHeader) {
-  return canonical("message-aad", scope, packetFields(packet));
+export function prekeyClaimBytes(scope: string, sender: CertificateBody, target: string, deviceId: string) {
+  return canonical("claim-olm-prekey", scope, [sender.handle, sender.deviceId, target, deviceId]);
 }
 
 export function packetBytes(scope: string, packet: Omit<Packet, "signature">) {
-  return canonical("message-signature", scope, [...packetFields(packet), packet.iv, packet.ciphertext]);
+  return canonical("message-signature", scope, [
+    ...packetFields(packet), packet.protocol, packet.sessionId, packet.messageType, packet.ciphertext,
+  ]);
 }

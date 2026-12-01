@@ -15,18 +15,20 @@ type StoredMessage = { id: string; iv: string; sealed: string };
 interface ChatDB extends DBSchema {
   identity: { key: "active"; value: LocalIdentity };
   messages: { key: string; value: StoredMessage };
+  ratchets: { key: string; value: StoredMessage };
   deviceTrust: { key: string; value: {
     keyVersion: number; version: bigint; commitment: string; revoked: { id: string; expires: number }[];
   } };
 }
 
-const database = () => openDB<ChatDB>("anchor-chat-v1", 2, {
+const database = () => openDB<ChatDB>("anchor-chat-v1", 3, {
   upgrade(db, previous) {
     if (previous < 1) {
       db.createObjectStore("identity");
       db.createObjectStore("messages", { keyPath: "id" });
     }
-    db.createObjectStore("deviceTrust");
+    if (previous < 2) db.createObjectStore("deviceTrust");
+    if (previous < 3) db.createObjectStore("ratchets");
   },
 });
 
@@ -69,11 +71,16 @@ export async function getLocalIdentity() {
   }
 }
 
-export async function activateDevice(scope: string, device: Device) {
+export async function activateDevice(scope: string, device: Device, account: string) {
+  const initial = await seal(device, "olm-account", account);
   const db = await database();
   try {
-    const tx = db.transaction(["identity", "messages"], "readwrite");
-    await Promise.all([tx.objectStore("messages").clear(), tx.objectStore("identity").put({ scope, device }, "active"), tx.done]);
+    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite");
+    await tx.objectStore("ratchets").clear();
+    await Promise.all([
+      tx.objectStore("messages").clear(), tx.objectStore("identity").put({ scope, device }, "active"),
+      tx.objectStore("ratchets").put(initial, initial.id), tx.done,
+    ]);
   } finally {
     db.close();
   }
@@ -82,9 +89,9 @@ export async function activateDevice(scope: string, device: Device) {
 export async function clearDevice(deviceId: string) {
   const db = await database();
   try {
-    const tx = db.transaction(["identity", "messages"], "readwrite");
+    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite");
     if ((await tx.objectStore("identity").get("active"))?.device.cert.deviceId === deviceId) {
-      await Promise.all([tx.objectStore("identity").clear(), tx.objectStore("messages").clear()]);
+      await Promise.all([tx.objectStore("identity").clear(), tx.objectStore("messages").clear(), tx.objectStore("ratchets").clear()]);
     }
     await tx.done;
   } finally {
@@ -92,27 +99,67 @@ export async function clearDevice(deviceId: string) {
   }
 }
 
-export async function saveMessage(device: Device, message: Message) {
+async function seal(device: Device, id: string, value: string): Promise<StoredMessage> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const plaintext = utf8(JSON.stringify(message));
+  const plaintext = utf8(value);
   let encrypted: ArrayBuffer;
   try {
     encrypted = await crypto.subtle.encrypt({
-      name: "AES-GCM", iv, additionalData: utf8(message.id),
+      name: "AES-GCM", iv, additionalData: utf8(id),
     }, device.history, plaintext);
   } finally {
     plaintext.fill(0);
   }
 
+  return { id, iv: base64(iv), sealed: base64(new Uint8Array(encrypted)) };
+}
+
+async function openSealed(device: Device, item: StoredMessage) {
+  const plaintext = await crypto.subtle.decrypt({
+    name: "AES-GCM", iv: unbase64(item.iv), additionalData: utf8(item.id),
+  }, device.history, unbase64(item.sealed));
+  return new TextDecoder("utf-8", { fatal: true }).decode(plaintext);
+}
+
+export type DevicePair = { active: string; sessions: Record<string, string> };
+export async function readRatchets(device: Device, peer: string, messageId?: string) {
   const db = await database();
   try {
-    const tx = db.transaction(["identity", "messages"], "readwrite");
+    const tx = db.transaction(["identity", "messages", "ratchets"], "readonly");
+    const [identity, account, pair, known] = await Promise.all([
+      tx.objectStore("identity").get("active"),
+      tx.objectStore("ratchets").get("olm-account"),
+      tx.objectStore("ratchets").get(`olm-peer:${peer}`),
+      messageId ? tx.objectStore("messages").getKey(messageId) : undefined,
+    ]);
+    if (identity?.device.cert.deviceId !== device.cert.deviceId || !account) throw new Error("Device encryption state is unavailable. Sign in again.");
+    return {
+      account: await openSealed(device, account),
+      pair: pair ? JSON.parse(await openSealed(device, pair)) as DevicePair : undefined,
+      duplicate: known !== undefined,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+export async function saveMessage(device: Device, message?: Message, state?: { peer: string; pair: DevicePair; account?: string }) {
+  const [savedMessage, pair, account] = await Promise.all([
+    message && seal(device, message.id, JSON.stringify(message)),
+    state && seal(device, `olm-peer:${state.peer}`, JSON.stringify(state.pair)),
+    state?.account && seal(device, "olm-account", state.account),
+  ]);
+  const db = await database();
+  try {
+    const tx = db.transaction(["identity", "messages", "ratchets"], "readwrite");
     const active = await tx.objectStore("identity").get("active");
     if (active?.device.cert.deviceId !== device.cert.deviceId) throw new Error("This device has signed out.");
     const messages = tx.objectStore("messages");
-    if (!await messages.getKey(message.id)) {
-      await messages.add({ id: message.id, iv: base64(iv), sealed: base64(new Uint8Array(encrypted)) });
+    if (savedMessage && !await messages.getKey(savedMessage.id)) {
+      await messages.add(savedMessage);
     }
+    if (pair) await tx.objectStore("ratchets").put(pair, pair.id);
+    if (account) await tx.objectStore("ratchets").put(account, account.id);
     await tx.done;
   } finally {
     db.close();
@@ -126,10 +173,7 @@ export async function readMessages(device: Device): Promise<Message[]> {
     if ((await tx.objectStore("identity").get("active"))?.device.cert.deviceId !== device.cert.deviceId) return [];
     const messages = await tx.objectStore("messages").getAll();
     const recovered = await Promise.allSettled(messages.map(async item => {
-      const value = await crypto.subtle.decrypt({
-        name: "AES-GCM", iv: unbase64(item.iv), additionalData: utf8(item.id),
-      }, device.history, unbase64(item.sealed));
-      return JSON.parse(new TextDecoder().decode(value)) as Message;
+      return JSON.parse(await openSealed(device, item)) as Message;
     }));
     return recovered.flatMap(result => result.status === "fulfilled" ? [result.value] : []);
   } finally {

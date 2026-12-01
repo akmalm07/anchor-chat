@@ -1,4 +1,4 @@
-import { handleHash } from "../protocol/encoding";
+import { handleHash, scopeFor } from "../protocol/encoding";
 import { handle, uuid } from "../protocol/wire";
 import { configuration, errorResponse, HttpError, type Env } from "./environment";
 import { registerLocally, sponsor } from "./sponsorship";
@@ -31,12 +31,12 @@ export default {
       if (url.pathname === "/api/local/register" && request.method === "POST") {
         return await registerLocally(request, config);
       }
-      const match = /^\/api\/users\/([^/]+)\/(devices|revoke|socket)(?:\/([^/]+))?$/.exec(url.pathname);
+      const match = /^\/api\/users\/([^/]+)\/(devices|revoke|socket|prekey)(?:\/([^/]+))?$/.exec(url.pathname);
       if (!match || !handle.safeParse(match[1]).success ||
           (match[2] === "socket" ? !uuid.safeParse(match[3]).success : !!match[3]) ||
           !["GET", "POST"].includes(request.method)) throw new HttpError(404, "Unknown route.");
       if (!(await env.API_LIMIT.limit({ key: `http:${ip}` })).success) throw new HttpError(429, "Too many mailbox requests.");
-      return await env.MAILBOX.getByName(handleHash(match[1])).fetch(request);
+      return await env.MAILBOX.getByName(`${scopeFor(config)}:${handleHash(match[1])}`).fetch(request);
     } catch (error) {
       return errorResponse(error);
     }

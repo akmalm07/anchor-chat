@@ -1,4 +1,4 @@
-import { decryptMessage, encryptMessage, sign, verifyCertificate, type Device } from "@/protocol/crypto";
+import { sign, verifyCertificate, type Device } from "@/protocol/crypto";
 import { challengeBytes, scopeFor } from "@/protocol/encoding";
 import { readAccount } from "@/protocol/registry";
 import {
@@ -6,6 +6,7 @@ import {
 } from "@/protocol/wire";
 import { verifiedDirectory } from "./api";
 import { saveMessage, type Message } from "./storage";
+import { encryptForDevice, receiveOlm } from "./olm";
 
 export type Connection = "connecting" | "online" | "offline" | "removed";
 
@@ -169,17 +170,14 @@ export class ChatSession {
     const directory = await this.lookup(sender.handle);
     if (!directory || this.isRevoked(sender.handle, sender.deviceId) ||
         !await verifyCertificate(this.scope, sender, directory.master, sender.handle, directory.identity.keyVersion)) return;
-    let text: string;
+    let message: Message | null;
     try {
-      text = await decryptMessage(this.scope, packet, this.device, sender);
+      message = await receiveOlm(this.config, packet, this.device, sender);
     } catch {
       return;
     }
-    const message = this.toMessage(packet, text);
-    if (socket !== this.socket || !this.desired) return;
-    await saveMessage(this.device, message);
     if (socket === this.socket && this.desired) {
-      this.onMessage(message);
+      if (message) this.onMessage(message);
       this.write({ type: "DELIVERED_ACK", messageId: packet.messageId, senderDeviceId: packet.senderDeviceId });
     }
   }
@@ -208,7 +206,7 @@ export class ChatSession {
       senderHandle: own.handle, senderDeviceId: own.deviceId,
     };
     const targets = [...recipient.devices, ...account.devices.filter(cert => cert.deviceId !== own.deviceId)];
-    const envelopes = await Promise.all(targets.map(target => encryptMessage(this.scope, {
+    const envelopes = await Promise.all(targets.map(target => encryptForDevice(this.config, {
       ...header, targetHandle: target.handle, targetDeviceId: target.deviceId,
     }, this.device, target, text)));
     const [currentRecipient, currentAccount] = await Promise.all([

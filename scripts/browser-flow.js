@@ -106,11 +106,40 @@ async page => {
     await received(alice, "Verified linked-device copy");
 
     await alice.getByRole("button", { name: "Linked devices" }).click();
+    const directoryUrl = `**/api/users/${aliceHandle}/devices`;
+    const directoryBeforeRevocation = await (await bob.request.get(`${origin}/api/users/${aliceHandle}/devices`)).json();
     await alice.getByRole("button", { name: /^Revoke device / }).click();
     await alice.getByRole("region", { name: "Linked devices" }).getByRole("listitem").nth(1).waitFor({ state: "hidden" });
     await alice.goto(linkedOrigin);
     await alice.getByText("Device inactive", { exact: true }).waitFor({ timeout: 10_000 });
-    return "Passed signup, encrypted live and queued delivery, reply, sign-out recovery, linked-device fan-out, and signed revocation.";
+    const revokedIds = directoryBeforeRevocation.devices.map(device => device.deviceId);
+    const latest = await (await bob.request.get(`${origin}/api/users/${aliceHandle}/devices`)).json();
+    const revoked = revokedIds.find(id => !latest.devices.some(device => device.deviceId === id));
+    if (!revoked) throw new Error("The relay did not remove the revoked certificate.");
+    const outbound = [];
+    bob.on("websocket", socket => socket.on("framesent", frame => {
+      if (typeof frame.payload === "string") {
+        const parsed = JSON.parse(frame.payload);
+        if (parsed.type === "MSG_SEND") outbound.push(parsed);
+      }
+    }));
+    await bob.route(directoryUrl, route => route.fulfill({ json: directoryBeforeRevocation }));
+    await bob.reload();
+    await waitConnected(bob);
+    await startChat(bob, aliceHandle);
+    await send(bob, "Current registry overrides a stale relay");
+    if (outbound.length !== 1 || outbound[0].envelopes.some(item => item.targetDeviceId === revoked)) {
+      throw new Error("A revoked device was included in the send.");
+    }
+    await bob.unroute(directoryUrl);
+    await bob.route(directoryUrl, route => route.fulfill({ json: {
+      devices: directoryBeforeRevocation.devices.filter(device => device.deviceId === revoked), revocations: [],
+    } }));
+    await bob.getByRole("textbox", { name: "Message", exact: true }).fill("Stale and incomplete directory");
+    await bob.getByRole("button", { name: "Send message" }).click();
+    await bob.getByText(/Sending is paused/).waitFor();
+    if (outbound.length !== 1) throw new Error("The client sent with an incomplete authorized roster.");
+    return "Passed signup, live and offline Olm delivery, sign-out recovery, fan-out, revocation, and stale relay rejection after reload.";
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }

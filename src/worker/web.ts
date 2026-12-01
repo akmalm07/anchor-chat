@@ -21,7 +21,7 @@ async function assets(request: Request, env: Env) {
     const connect = new Set(["'self'", `${env.ANCHOR_MODE === "local" ? "ws" : "wss"}://${page.host}`]);
     try { connect.add(new URL(configuration(env).rpcUrl).origin); } catch { /* The app can show a configuration error. */ }
     headers.set("Content-Security-Policy", [
-      "default-src 'none'", `script-src 'self' ${hashes.join(" ")}`, "style-src 'self'",
+      "default-src 'none'", `script-src 'self' 'wasm-unsafe-eval' ${hashes.join(" ")}`, "style-src 'self'",
       "font-src 'self'", "img-src 'self' data:", `connect-src ${[...connect].join(" ")}`,
       "base-uri 'none'", "frame-ancestors 'none'", "form-action 'none'", "object-src 'none'",
     ].join("; "));

@@ -24,7 +24,8 @@ export const certificate = z.strictObject({
   userId: z.string().regex(/^[0-9a-f]{64}$/),
   handle,
   deviceId: uuid,
-  devicePubKey: b64(122), // DER SPKI, uncompressed P-256, 91 bytes.
+  devicePubKey: b64(43),
+  prekeys: z.array(b64(43)).length(32).refine(keys => new Set(keys).size === keys.length),
   signingPubKey: b64(122),
   keyVersion: z.number().int().min(1).max(0xffffffff),
   issuedAt: timestamp,
@@ -52,8 +53,10 @@ const header = z.strictObject({
 });
 const target = z.strictObject({ targetHandle: handle, targetDeviceId: uuid });
 const envelope = target.extend({
-  iv: b64(16),
-  ciphertext: b64(23, Math.ceil((MAX_TEXT_BYTES + 16) * 4 / 3)),
+  protocol: z.literal("olm-v2"),
+  sessionId: b64(43),
+  messageType: z.union([z.literal(0), z.literal(1)]),
+  ciphertext: b64(23, Math.ceil((MAX_TEXT_BYTES + 320) * 4 / 3)),
   signature,
 });
 export const packet = header.extend(envelope.shape);
@@ -62,6 +65,12 @@ export type Envelope = z.infer<typeof envelope>;
 export type Packet = z.infer<typeof packet>;
 export type EnvelopeTarget = z.infer<typeof target>;
 export type PacketHeader = MessageHeader & EnvelopeTarget;
+
+export const prekeyClaim = z.strictObject({
+  sender: certificate,
+  targetDeviceId: uuid,
+  signature,
+});
 
 export const clientFrame = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("AUTH"), signature }),
