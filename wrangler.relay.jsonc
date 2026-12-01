@@ -7,9 +7,15 @@
   "preview_urls": false,
   "vars": { "ANCHOR_MODE": "sepolia", "REGISTRY_RPC_URL": "https://sepolia.base.org" },
   "durable_objects": {
-    "bindings": [{ "name": "MAILBOX", "class_name": "UserMailboxDO" }]
+    "bindings": [
+      { "name": "MAILBOX", "class_name": "UserMailboxDO" },
+      { "name": "SPONSOR_BUDGET", "class_name": "SponsorBudgetDO" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserMailboxDO"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["UserMailboxDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["SponsorBudgetDO"] }
+  ],
   "ratelimits": [
     { "name": "API_LIMIT", "namespace_id": "58304401", "simple": { "limit": 500, "period": 60 } },
     { "name": "SIGNUP_LIMIT", "namespace_id": "58304402", "simple": { "limit": 45, "period": 60 } }

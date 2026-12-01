@@ -6,6 +6,7 @@ import { postDeviceList } from "./device-list";
 import { postRecovery } from "./recovery";
 
 export { UserMailboxDO } from "./mailbox";
+export { SponsorBudgetDO } from "./sponsor-budget";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

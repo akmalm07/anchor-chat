@@ -114,6 +114,7 @@ export async function registerIdentity(
       },
     });
     const hash = await bundler.sendUserOperation({
+      nonce: 0n,
       calls: [{
         to: config.registry as Address,
         data: encodeFunctionData({ abi: registryAbi, functionName: "registerMasterKey", args: [handleHash(cert.handle), masterPubKey] }),

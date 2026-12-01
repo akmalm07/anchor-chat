@@ -1,4 +1,4 @@
-import { createWalletClient, decodeFunctionData, http, parseAbi, type Address, type Hex } from "viem";
+import { createWalletClient, decodeFunctionData, encodeFunctionData, http, parseAbi, type Address, type Hex } from "viem";
 import { entryPoint06Address } from "viem/account-abstraction";
 import { foundry } from "viem/chains";
 import { z } from "zod";
@@ -25,11 +25,41 @@ const rpc = z.strictObject({
   params: z.array(z.unknown()).max(4).default([]),
 });
 
-const operation = z.object({
+const quantity = z.string().regex(/^0x(?:0|[1-9a-f][0-9a-f]{0,31})$/i);
+const operation = z.strictObject({
   sender: z.string().regex(/^0x[0-9a-f]{40}$/i),
   callData: hex,
   initCode: hex,
+  nonce: z.literal("0x0"),
+  callGasLimit: quantity.optional(),
+  verificationGasLimit: quantity.optional(),
+  preVerificationGas: quantity.optional(),
+  maxFeePerGas: quantity.optional(),
+  maxPriorityFeePerGas: quantity.optional(),
+  paymasterAndData: hex.optional(),
+  signature: hex.optional(),
 });
+type Operation = z.infer<typeof operation>;
+
+function sponsorshipLimits(env: Env) {
+  const wei = /^[1-9][0-9]{0,21}$/;
+  if (!env.PIMLICO_API_KEY || !env.PIMLICO_POLICY_ID || !/^sp_[a-z0-9_-]{1,96}$/i.test(env.PIMLICO_POLICY_ID) ||
+      !env.PIMLICO_MAX_OP_WEI || !wei.test(env.PIMLICO_MAX_OP_WEI) ||
+      !env.PIMLICO_GLOBAL_WEI || !wei.test(env.PIMLICO_GLOBAL_WEI) ||
+      BigInt(env.PIMLICO_GLOBAL_WEI) < BigInt(env.PIMLICO_MAX_OP_WEI)) {
+    throw new HttpError(503, "Signup sponsorship requires a provider policy and spending limits.");
+  }
+  return { apiKey: env.PIMLICO_API_KEY, policy: env.PIMLICO_POLICY_ID, perOperation: env.PIMLICO_MAX_OP_WEI, global: env.PIMLICO_GLOBAL_WEI };
+}
+
+function maximumGasCost(op: Operation, estimated: boolean) {
+  const values = [op.callGasLimit, op.verificationGasLimit, op.preVerificationGas, op.maxFeePerGas];
+  if (estimated && values.some(value => !value || value === "0x0")) throw new HttpError(400, "Gas estimates and a fee are required.");
+  const [call, verification, preVerification, fee] = values.map(value => BigInt(value ?? "0"));
+  if (BigInt(op.maxPriorityFeePerGas ?? "0") > fee) throw new HttpError(400, "Invalid fee parameters.");
+  // EntryPoint 0.6 can reserve three verification limits when a paymaster is used.
+  return (call + 3n * verification + preVerification) * fee;
+}
 
 async function validateRegistration(config: PublicConfig, input: unknown, entryPoint: unknown) {
   const op = parseBody(operation.safeParse(input));
@@ -44,11 +74,14 @@ async function validateRegistration(config: PublicConfig, input: unknown, entryP
     const deploy = decodeFunctionData({ abi: factoryAbi, data: `0x${op.initCode.slice(42)}` });
     if (deploy.functionName !== "createAccount" || deploy.args[1] !== 0n ||
         deploy.args[0].length !== 1 || !/^0x[0-9a-f]{128}$/i.test(deploy.args[0][0])) throw new Error();
+    if (`${factory}${encodeFunctionData({ abi: factoryAbi, functionName: "createAccount", args: deploy.args }).slice(2)}`.toLowerCase() !== op.initCode.toLowerCase()) throw new Error();
     owners = deploy.args[0];
     const call = decodeFunctionData({ abi: walletAbi, data: op.callData as Hex });
     if (call.args[0].toLowerCase() !== config.registry.toLowerCase() || call.args[1] !== 0n) throw new Error();
     const registration = decodeFunctionData({ abi: registryAbi, data: call.args[2] });
     if (registration.functionName !== "registerMasterKey" || !masterKeyFormat.test(registration.args[1])) throw new Error();
+    if (encodeFunctionData({ abi: walletAbi, functionName: "execute", args: call.args }).toLowerCase() !== op.callData.toLowerCase() ||
+        encodeFunctionData({ abi: registryAbi, functionName: "registerMasterKey", args: registration.args }).toLowerCase() !== call.args[2].toLowerCase()) throw new Error();
     await importMaster(registration.args[1]);
     userId = registration.args[0];
   } catch {
@@ -65,10 +98,12 @@ async function validateRegistration(config: PublicConfig, input: unknown, entryP
   }
   if (chainId !== config.chainId) throw new HttpError(503, "The registry RPC returned the wrong chain.");
   if (identity.keyVersion > 0) throw new HttpError(409, "That handle is already registered.");
+  return op;
 }
 
 export async function sponsor(request: Request, env: Env, config: PublicConfig) {
-  if (config.mode !== "sepolia" || !env.PIMLICO_API_KEY) throw new HttpError(503, "Signup sponsorship is unavailable.");
+  if (config.mode !== "sepolia") throw new HttpError(503, "Signup sponsorship is unavailable.");
+  const limits = sponsorshipLimits(env);
   const call = parseBody(rpc.safeParse(await readJson(request)));
   const { method, params } = call;
   const paymaster = method === "pm_getPaymasterData" || method === "pm_getPaymasterStubData";
@@ -79,16 +114,29 @@ export async function sponsor(request: Request, env: Env, config: PublicConfig) 
   } else if (method === "pimlico_getUserOperationGasPrice") {
     if (params.length !== 0) throw new HttpError(400, "Unexpected RPC parameters.");
   } else {
-    await validateRegistration(config, params[0], params[1]);
+    const op = await validateRegistration(config, params[0], params[1]);
+    if (!(await env.SIGNUP_LIMIT.limit({ key: `signup-sender:${op.sender.toLowerCase()}` })).success) {
+      throw new HttpError(429, "Too many signup requests for this account.");
+    }
+    const send = method === "eth_sendUserOperation";
+    const cost = maximumGasCost(op, send || method === "pm_getPaymasterData");
+    if (cost > BigInt(limits.perOperation)) throw new HttpError(403, "This operation exceeds the signup gas cap.");
+    if (send && (!op.paymasterAndData || op.paymasterAndData.length <= 42 || !op.signature || op.signature === "0x")) {
+      throw new HttpError(403, "A sponsored, signed signup is required.");
+    }
     if (paymaster) {
       if (params[2] !== "0x14a34") throw new HttpError(400, "Unexpected sponsorship chain.");
-      params[3] = env.PIMLICO_POLICY_ID ? { sponsorshipPolicyId: env.PIMLICO_POLICY_ID } : null;
+      params[3] = { sponsorshipPolicyId: limits.policy };
     } else {
       params.length = 2;
     }
+    params[0] = op;
+    if ((paymaster || send) && !await env.SPONSOR_BUDGET.getByName(`signup:${config.chainId}`).authorize(
+      op.sender.toLowerCase(), paymaster ? limits.perOperation : cost.toString(), limits.global, paymaster,
+    )) throw new HttpError(429, "The signup sponsorship budget is unavailable or exhausted.");
   }
   const endpoint = new URL("https://api.pimlico.io/v2/84532/rpc");
-  endpoint.searchParams.set("apikey", env.PIMLICO_API_KEY);
+  endpoint.searchParams.set("apikey", limits.apiKey);
   const upstream = await fetch(endpoint, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(call),
     signal: AbortSignal.timeout(12_000),

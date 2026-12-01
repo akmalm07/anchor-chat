@@ -25,7 +25,7 @@ To run the browser smoke test, start `npm run dev -- --browser-test` in one term
 ## Deploy a Base Sepolia preview
 
 1. Choose the stable HTTPS hostname before creating test passkeys. The Worker’s `workers.dev` hostname is suitable for preview. A custom domain needs the relevant Cloudflare zone permissions.
-2. Authenticate Wrangler with `npm exec -- wrangler login` or configure scoped Cloudflare deployment credentials in the deployment environment.
+2. Bootstrap the frontend and relay Workers in Cloudflare and create one Editor token scoped to each Worker. Assign the tokens to separate release environments.
 3. Provide a Base Sepolia `IdentityRegistry` address, or use an authorized Foundry keystore account with Sepolia ETH to deploy the contract.
 
    ```sh
@@ -33,10 +33,18 @@ To run the browser smoke test, start `npm run dev -- --browser-test` in one term
    forge create --broadcast --rpc-url https://sepolia.base.org --account anchor-sepolia src/IdentityRegistry.sol:IdentityRegistry
    ```
 
-4. From the repo root, set `ANCHOR_REGISTRY_ADDRESS` to the deployed address and run `npm run deploy:preview`. The script checks the network, registry, Coinbase Smart Account factory and ERC-4337 EntryPoint before deploying. Set `ANCHOR_PUBLIC_RPC_URL` only if using a different browser-accessible HTTPS Base Sepolia RPC. This endpoint is public browser configuration.
-5. Set the Pimlico API key on the private relay with `npm exec -- wrangler secret put PIMLICO_API_KEY --config wrangler.relay.jsonc`. You can set the optional `PIMLICO_POLICY_ID` the same way. The relay accepts sponsorship requests for fresh Coinbase passkey accounts calling this registry’s registration method. Store the API key and deployment credentials outside the repo.
+4. Configure the reviewed release workflow described below. Its relay and frontend jobs call `npm run deploy:preview -- --target relay` and `npm run deploy:preview -- --target frontend` respectively. They check the Base Sepolia chain, registry, Coinbase Smart Account factory and ERC-4337 EntryPoint. `ANCHOR_PUBLIC_RPC_URL` is an optional public HTTPS endpoint.
+5. Configure `PIMLICO_API_KEY`, `PIMLICO_POLICY_ID`, `PIMLICO_MAX_OP_WEI` and `PIMLICO_GLOBAL_WEI` on the private relay. Create a Base Sepolia-only Pimlico policy with global and per-operation spending limits. The local caps are positive decimal wei values. The global authorization budget reserves the full per-operation cap per account and does not reset automatically. Use the relay's scoped Cloudflare credential to set runtime secrets, for example `npm exec -- wrangler secret put PIMLICO_API_KEY --config wrangler.relay.jsonc`.
 6. Set `DEVICE_LIST_RELAYER_KEY` as a relay secret using the same command pattern. Use a dedicated transaction signer funded with Base Sepolia ETH for device-list updates.
 7. Open the resulting HTTPS URL and confirm that creating an account produces a successful sponsored user operation on Base Sepolia.
+
+### Reviewed hosted releases
+
+Protect `main` with required pull-request reviews and restrict bypass privileges. Create GitHub environments named `anchor-relay-release` and `anchor-frontend-release`. For both, require a separate reviewer, prevent self-review, restrict deployments to protected branches and disable administrator bypass where supported. The workflow checks for branch protection and required reviewers before releasing.
+
+Set `CLOUDFLARE_ACCOUNT_ID` and the public `ANCHOR_REGISTRY_ADDRESS` as repository variables. The workflow resolves one target for both jobs. Store `CLOUDFLARE_RELAY_API_TOKEN` only in the relay environment and `CLOUDFLARE_FRONTEND_API_TOKEN` only in the frontend environment. Remove broad Worker edit grants from accounts whose role is limited to deploying the relay. Keep account-level administrative access separate for bootstrap and incident recovery.
+
+Dispatch **Reviewed Anchor Chat release** from `main`. The jobs run checks, obtain approval and deploy the relay followed by the frontend. Confirm the dashboard settings and positive and negative credential-scope tests before relying on the gates. Plans without required environment reviewers need an equivalent externally enforced approval gate.
 
 ## Physical-device acceptance
 

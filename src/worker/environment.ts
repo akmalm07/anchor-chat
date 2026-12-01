@@ -1,4 +1,5 @@
 import { publicConfig, type PublicConfig } from "../protocol/wire";
+import type { SponsorBudgetDO } from "./sponsor-budget";
 
 export type RegistryEnv = {
   REGISTRY_ADDRESS?: string;
@@ -12,6 +13,9 @@ export type Env = RegistryEnv & {
   SIGNUP_LIMIT: RateLimit;
   PIMLICO_API_KEY?: string;
   PIMLICO_POLICY_ID?: string;
+  PIMLICO_MAX_OP_WEI?: string;
+  PIMLICO_GLOBAL_WEI?: string;
+  SPONSOR_BUDGET: DurableObjectNamespace<SponsorBudgetDO>;
   DEVICE_LIST_RELAYER_KEY?: string;
 };
 

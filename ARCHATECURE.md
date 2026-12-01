@@ -30,4 +30,6 @@ Recovery starts fresh local history. A person with the enrolled code can take ov
 
 ## Deployment
 
-Frontend assets and registry configuration are served separately from the relay. Mandatory sponsorship policy and production release controls are pending.
+Frontend assets and registry configuration are served separately from the relay. Hosted release jobs take different Worker-scoped tokens and execute from protected main after checking environment reviewer settings. The relay token never enters the frontend job or app build. The operator must configure GitHub branch and environment protections and Cloudflare roles. Account administrators can change those controls. This repository's hosted target remains Base Sepolia.
+
+Sponsorship requires a server-selected Pimlico policy and explicit wei caps. The relay accepts only the canonical EntryPoint 0.6 operation for a fresh Coinbase passkey account at nonce zero, calling this registry's signup with zero value. Requests are rate-limited by IP and eligible operations by smart-account address. A shared Durable Object atomically reserves each account's worst-case per-operation allowance before paymaster calls. Final submission must fit the existing reservation. Lifetime reservations are conservative and remain allocated after failed or abandoned signups. Provider policy limits remain necessary for billing protection, and registry-list and recovery writes use the separate funded relayer. Live provider behavior and external release protections require verification in the deployment accounts.
