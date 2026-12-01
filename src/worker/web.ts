@@ -19,7 +19,10 @@ async function assets(request: Request, env: Env) {
     if (!manifest.ok) throw new HttpError(503, "The app build is incomplete.");
     const hashes = await manifest.json() as string[];
     const connect = new Set(["'self'", `${env.ANCHOR_MODE === "local" ? "ws" : "wss"}://${page.host}`]);
-    try { connect.add(new URL(configuration(env).rpcUrl).origin); } catch { /* The app can show a configuration error. */ }
+    try {
+      const config = configuration(env);
+      for (const endpoint of config.rpcUrls ?? [config.rpcUrl]) connect.add(new URL(endpoint).origin);
+    } catch { /* The app can show a configuration error. */ }
     headers.set("Content-Security-Policy", [
       "default-src 'none'", `script-src 'self' 'wasm-unsafe-eval' ${hashes.join(" ")}`, "style-src 'self'",
       "font-src 'self'", "img-src 'self' data:", `connect-src ${[...connect].join(" ")}`,

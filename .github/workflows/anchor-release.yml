@@ -16,6 +16,7 @@ jobs:
     outputs:
       registry: ${{ steps.target.outputs.registry }}
       account: ${{ steps.target.outputs.account }}
+      rpc_urls: ${{ steps.target.outputs.rpc_urls }}
     permissions:
       contents: read
       actions: read
@@ -33,11 +34,13 @@ jobs:
       - id: target
         env:
           ANCHOR_REGISTRY_ADDRESS: ${{ vars.ANCHOR_REGISTRY_ADDRESS }}
+          ANCHOR_REGISTRY_RPC_URLS: ${{ vars.ANCHOR_REGISTRY_RPC_URLS }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           [[ "$ANCHOR_REGISTRY_ADDRESS" =~ ^0x[0-9a-fA-F]{40}$ ]]
           [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[0-9a-fA-F]{32}$ ]]
-          printf 'registry=%s\naccount=%s\n' "$ANCHOR_REGISTRY_ADDRESS" "$CLOUDFLARE_ACCOUNT_ID" >> "$GITHUB_OUTPUT"
+          rpc_urls=$(node -e 'process.stdout.write(JSON.stringify(JSON.parse(process.env.ANCHOR_REGISTRY_RPC_URLS)))')
+          printf 'registry=%s\naccount=%s\nrpc_urls=%s\n' "$ANCHOR_REGISTRY_ADDRESS" "$CLOUDFLARE_ACCOUNT_ID" "$rpc_urls" >> "$GITHUB_OUTPUT"
       - run: npm ci
       - run: npm run check
       - run: npm test
@@ -76,6 +79,7 @@ jobs:
       - run: npm run deploy:preview -- --target relay
         env:
           ANCHOR_REGISTRY_ADDRESS: ${{ needs.validate.outputs.registry }}
+          ANCHOR_REGISTRY_RPC_URLS: ${{ needs.validate.outputs.rpc_urls }}
           CLOUDFLARE_ACCOUNT_ID: ${{ needs.validate.outputs.account }}
           CLOUDFLARE_RELAY_API_TOKEN: ${{ secrets.CLOUDFLARE_RELAY_API_TOKEN }}
 
@@ -94,5 +98,6 @@ jobs:
       - run: npm run deploy:preview -- --target frontend
         env:
           ANCHOR_REGISTRY_ADDRESS: ${{ needs.validate.outputs.registry }}
+          ANCHOR_REGISTRY_RPC_URLS: ${{ needs.validate.outputs.rpc_urls }}
           CLOUDFLARE_ACCOUNT_ID: ${{ needs.validate.outputs.account }}
           CLOUDFLARE_FRONTEND_API_TOKEN: ${{ secrets.CLOUDFLARE_FRONTEND_API_TOKEN }}

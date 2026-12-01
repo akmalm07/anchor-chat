@@ -25,7 +25,7 @@
     "test": "tsx --test tests/*.test.ts",
     "test:contracts": "node scripts/contracts.mjs",
     "test:browser": "node scripts/browser-test.mjs",
-    "deploy:preview": "node scripts/deploy-preview.mjs"
+    "deploy:preview": "node --import tsx scripts/deploy-preview.mjs"
   },
   "dependencies": {
     "@fontsource-variable/manrope": "5.3.0",

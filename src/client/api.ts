@@ -8,6 +8,7 @@ import { committedDevices, type DeviceListBody } from "@/protocol/device-list";
 import { b64, CERT_TTL, directory, now, publicConfig, type Certificate, type PublicConfig, type Revocation } from "@/protocol/wire";
 import { recordDeviceTrust } from "./storage";
 import type { RecoveryUpdate } from "@/protocol/recovery";
+import { independentRpcUrls } from "@/protocol/rpc-quorum";
 
 async function request(path: string, body?: unknown): Promise<unknown> {
   const response = await fetch(path, {
@@ -27,10 +28,12 @@ export async function getConfig() {
   const url = new URL(config.rpcUrl);
   const local = config.mode === "local" && config.chainId === 31337 && location.hostname === "localhost" &&
     url.href === "http://localhost:8545/";
-  const sepolia = config.mode === "sepolia" && config.chainId === 84532 && url.protocol === "https:" &&
-    !url.username && !url.password && !url.search && !url.hash;
-  if (!local && !sepolia) throw new Error("The app is configured for an unsupported network.");
-  if (await registryClient(config).getChainId() !== config.chainId) throw new Error("The identity registry RPC returned the wrong network.");
+  if (local) {
+    if (await registryClient(config).getChainId() !== config.chainId) throw new Error("The identity registry RPC returned the wrong network.");
+  } else if (config.mode !== "sepolia" || config.chainId !== 84532 ||
+      independentRpcUrls(config.rpcUrls ?? [])[0] !== url.href) {
+    throw new Error("The app is configured for an unsupported network.");
+  }
   return config;
 }
 

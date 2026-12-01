@@ -1,9 +1,11 @@
 import { publicConfig, type PublicConfig } from "../protocol/wire";
+import { independentRpcUrls } from "../protocol/rpc-quorum";
 import type { SponsorBudgetDO } from "./sponsor-budget";
 
 export type RegistryEnv = {
   REGISTRY_ADDRESS?: string;
   REGISTRY_RPC_URL?: string;
+  REGISTRY_RPC_URLS?: string;
   ANCHOR_MODE?: string;
 };
 
@@ -22,15 +24,24 @@ export type Env = RegistryEnv & {
 export function configuration(env: RegistryEnv): PublicConfig {
   const local = env.ANCHOR_MODE === "local";
   const port = "8545";
-  const rpc = new URL(env.REGISTRY_RPC_URL || "https://sepolia.base.org");
-  if (local ? rpc.href !== `http://localhost:${port}/` : rpc.protocol !== "https:" || !!rpc.username || !!rpc.password || !!rpc.search || !!rpc.hash) {
+  let rpcUrl: string;
+  let rpcUrls: string[] | undefined;
+  try {
+    if (local) {
+      rpcUrl = new URL(env.REGISTRY_RPC_URL ?? "").href;
+      if (rpcUrl !== `http://localhost:${port}/`) throw new Error();
+    } else {
+      rpcUrls = independentRpcUrls(JSON.parse(env.REGISTRY_RPC_URLS ?? "[]"));
+      rpcUrl = rpcUrls[0];
+    }
+  } catch {
     throw new HttpError(503, "Registry RPC is not configured.");
   }
   const config = publicConfig.safeParse({
     mode: local ? "local" : "sepolia",
     chainId: local ? 31337 : 84532,
     registry: env.REGISTRY_ADDRESS,
-    rpcUrl: rpc.href,
+    rpcUrl, rpcUrls,
   });
   if (!config.success || /^0x0{40}$/i.test(config.data.registry)) throw new HttpError(503, "Identity registry is not configured.");
   return config.data;

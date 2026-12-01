@@ -33,7 +33,7 @@ To run the browser smoke test, start `npm run dev -- --browser-test` in one term
    forge create --broadcast --rpc-url https://sepolia.base.org --account anchor-sepolia src/IdentityRegistry.sol:IdentityRegistry
    ```
 
-4. Configure the reviewed release workflow described below. Its relay and frontend jobs call `npm run deploy:preview -- --target relay` and `npm run deploy:preview -- --target frontend` respectively. They check the Base Sepolia chain, registry, Coinbase Smart Account factory and ERC-4337 EntryPoint. `ANCHOR_PUBLIC_RPC_URL` is an optional public HTTPS endpoint.
+4. Configure the reviewed release workflow described below. Set the GitHub variable `ANCHOR_REGISTRY_RPC_URLS` to a JSON array of three public HTTPS Base Sepolia RPC URLs from independent operators. All three must support browser CORS and EIP-1898 block-hash-scoped canonical `eth_call`. The first also handles transaction submission and fee reads. The release checks the registry quorum, Coinbase Smart Account factory and ERC-4337 EntryPoint.
 5. Configure `PIMLICO_API_KEY`, `PIMLICO_POLICY_ID`, `PIMLICO_MAX_OP_WEI` and `PIMLICO_GLOBAL_WEI` on the private relay. Create a Base Sepolia-only Pimlico policy with global and per-operation spending limits. The local caps are positive decimal wei values. The global authorization budget reserves the full per-operation cap per account and does not reset automatically. Use the relay's scoped Cloudflare credential to set runtime secrets, for example `npm exec -- wrangler secret put PIMLICO_API_KEY --config wrangler.relay.jsonc`.
 6. Set `DEVICE_LIST_RELAYER_KEY` as a relay secret using the same command pattern. Use a dedicated transaction signer funded with Base Sepolia ETH for device-list updates.
 7. Open the resulting HTTPS URL and confirm that creating an account produces a successful sponsored user operation on Base Sepolia.
@@ -56,7 +56,7 @@ Use the same HTTPS hostname on two devices signed in to the same passkey provide
 
 ## Protocol and preview boundaries
 
-- Handles are normalized ASCII and registered on a first-claim basis. The registry stores the normalized handle hash, the smart account owner, the master public key and its version. The browser relies on its application origin and configured Base RPC for current contract state.
+- Handles are normalized ASCII and registered on a first-claim basis. The registry stores the normalized handle hash, the smart account owner, the master public key and its version. Hosted registry reads require matching responses from two of three configured RPC providers.
 - A separate frontend Worker serves the trusted client and registry configuration. The private relay runs behind a Service binding. The frontend accepts JSON data and WebSocket upgrades from the relay and supplies its own response headers.
 - The PRF result stays in the browser. HKDF derives a deterministic P-256 master signing key scoped to the chain and registry. The master signs 30-day device certificates and revocations. P-256 device signing keys authenticate the relay connection and envelopes. Olm device keys and one-time prekeys establish independent per-device ratchet sessions.
 - Signed Olm envelopes bind the sender, intended peer, recipient device, message ID, timestamp, and ratchet session. The relay sees routing metadata and can delay or drop delivery. The relay clears each queued payload on acknowledgment and otherwise expires it after seven days. Linked-device copies are best effort.

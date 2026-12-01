@@ -4,8 +4,9 @@ import web from "../src/worker/web";
 
 const registry = "0x1111111111111111111111111111111111111111";
 const origin = "https://anchor.test";
+const rpcUrls = ["https://registry.test/", "https://other.test/", "https://third.test/"];
 const environment = (relay: () => Response) => ({
-  REGISTRY_ADDRESS: registry, REGISTRY_RPC_URL: "https://registry.test/",
+  REGISTRY_ADDRESS: registry, REGISTRY_RPC_URLS: JSON.stringify(rpcUrls),
   RELAY: { fetch: async () => relay() },
 }) as unknown as Parameters<typeof web.fetch>[1];
 
@@ -13,7 +14,12 @@ test("the frontend serves registry configuration without consulting the relay", 
   const response = await web.fetch(new Request(`${origin}/api/config`), environment(() => {
     throw new Error("Registry configuration belongs to the frontend.");
   }));
-  assert.deepEqual(await response.json(), { mode: "sepolia", chainId: 84532, registry, rpcUrl: "https://registry.test/" });
+  assert.deepEqual(await response.json(), { mode: "sepolia", chainId: 84532, registry, rpcUrl: rpcUrls[0], rpcUrls });
+});
+
+test("the hosted frontend requires a registry quorum", async () => {
+  const env = { ...environment(() => Response.json({})), REGISTRY_RPC_URLS: '["https://only.test"]' };
+  assert.equal((await web.fetch(new Request(`${origin}/api/config`), env)).status, 503);
 });
 
 test("the frontend accepts relay data with its own content and storage headers", async () => {

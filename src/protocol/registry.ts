@@ -1,9 +1,10 @@
 import {
-  createPublicClient, http, parseAbi, zeroAddress, type Address, type Hex,
+  createPublicClient, decodeFunctionResult, encodeFunctionData, http, parseAbi, zeroAddress, type Address, type Hex,
 } from "viem";
 import { baseSepolia, foundry } from "viem/chains";
 import { handleHash } from "./encoding";
 import type { PublicConfig } from "./wire";
+import { independentRpcUrls, readQuorum } from "./rpc-quorum";
 
 export const registryAbi = parseAbi([
   "struct Identity { address owner; bytes masterPubKey; uint64 updatedAt; uint32 keyVersion; }",
@@ -26,10 +27,30 @@ export function registryClient(config: PublicConfig) {
   return createPublicClient({ chain: chainFor(config), transport: http(config.rpcUrl, { timeout: 8_000, retryCount: 1 }) });
 }
 
+async function registryRead(config: PublicConfig, user: string, name: "getIdentity" | "getAccount" | "getRecovery") {
+  const args = [handleHash(user)] as const;
+  const address = config.registry as Address;
+  const data = encodeFunctionData({ abi: registryAbi, functionName: name, args });
+  let response: Hex;
+  if (config.mode === "local") {
+    const result = await registryClient(config).call({ to: address, data });
+    if (!result.data) throw new Error("The development registry is unavailable.");
+    response = result.data;
+  } else {
+    const endpoints = independentRpcUrls(config.rpcUrls ?? []);
+    response = await readQuorum(endpoints.map(endpoint => {
+      const transport = http(endpoint, {
+        timeout: 5_000, retryCount: 0, fetchOptions: { redirect: "error", cache: "no-store" },
+      })({ chain: baseSepolia });
+      return (method, params) => transport.request({ method, params });
+    }), config.chainId, address, data, Math.floor(Date.now() / 1000));
+  }
+  return response;
+}
+
 export async function readIdentity(config: PublicConfig, user: string) {
-  const identity = await registryClient(config).readContract({
-    address: config.registry as Address, abi: registryAbi, functionName: "getIdentity", args: [handleHash(user)],
-  });
+  const data = await registryRead(config, user, "getIdentity");
+  const identity = decodeFunctionResult({ abi: registryAbi, functionName: "getIdentity", data });
   return checkedIdentity(identity);
 }
 
@@ -42,16 +63,13 @@ function checkedIdentity(identity: { owner: Address; masterPubKey: Hex; keyVersi
 }
 
 export async function readAccount(config: PublicConfig, user: string) {
-  const [identity, list] = await registryClient(config).readContract({
-    address: config.registry as Address, abi: registryAbi, functionName: "getAccount",
-    args: [handleHash(user)], blockTag: "latest",
-  });
+  const data = await registryRead(config, user, "getAccount");
+  const [identity, list] = decodeFunctionResult({ abi: registryAbi, functionName: "getAccount", data });
   const checked = checkedIdentity(identity);
   return checked && { ...checked, list };
 }
 
-export function readRecovery(config: PublicConfig, user: string) {
-  return registryClient(config).readContract({
-    address: config.registry as Address, abi: registryAbi, functionName: "getRecovery", args: [handleHash(user)],
-  });
+export async function readRecovery(config: PublicConfig, user: string) {
+  const data = await registryRead(config, user, "getRecovery");
+  return decodeFunctionResult({ abi: registryAbi, functionName: "getRecovery", data });
 }

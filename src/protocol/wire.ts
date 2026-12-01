@@ -102,5 +102,6 @@ export const publicConfig = z.strictObject({
   chainId: z.union([z.literal(31337), z.literal(84532)]),
   registry: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
   rpcUrl: z.url(),
+  rpcUrls: z.array(z.url()).length(3).optional(),
 });
 export type PublicConfig = z.infer<typeof publicConfig>;
