@@ -24,6 +24,14 @@ The upgrade discards old UUID-only pair records while preserving the local accou
 
 Tests demonstrate decryption of out-of-order messages, independent device sessions, failure to decrypt a consumed message with later session state, and recovery from a passive session-state compromise after a fresh DH exchange. The ratchet cannot protect plaintext already stored on a compromised device or recover while the attacker remains in control of the browser. The relay can see routing metadata and can deny delivery.
 
+The browser stores messages and ratchets as AES-GCM ciphertext. Their non-extractable storage key and the device's non-extractable signing key live in the same IndexedDB profile. In-flight byte buffers are cleared where possible. JavaScript strings, browser snapshots and the WASM runtime have no verified secure-erasure guarantee. Same-origin code can use the stored keys, and profile or OS compromise falls outside this protection.
+
+## Relay metadata
+
+The frontend forwards only the headers required by the relay API and WebSocket upgrade, including the source IP for rate limiting. Worker logs and traces are disabled in deployment configuration. Acknowledged ciphertext is removed immediately and its replay receipt expires within 601 seconds. Undelivered items retain a seven-day TTL. Removing a device deletes its queued envelopes and prekey reservations. Signed revocation records age out after their useful certificate lifetime. Existing receipts age out under their previous TTL.
+
+The relay still sees handles, device identifiers, client IP addresses, ciphertext lengths, timing and routing. Configured RPC providers see queried handle hashes and connecting IP addresses. On-chain rosters and registry updates are public. Operator telemetry, infrastructure backups, SQLite page retention and deliberate recording by a compromised relay are outside these application retention controls.
+
 To regenerate the checked-in bindings, use Rust 1.96.1 with the `wasm32-unknown-unknown` target and wasm-bindgen CLI 0.2.130, then run `node scripts/build-olm.mjs`.
 
 ## Contact verification and recovery

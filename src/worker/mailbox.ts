@@ -5,7 +5,7 @@ import { base64, challengeBytes, handleHash, packetBytes, prekeyClaimBytes, scop
 import { deviceEntry, isCommittedDevice } from "../protocol/device-list";
 import { readAccount, readIdentity } from "../protocol/registry";
 import {
-  AUTH_TTL, MAX_DEVICES, MAX_FRAME_BYTES, QUEUE_TTL, certificate, clientFrame, handle, now, packet,
+  AUTH_TTL, CERT_TTL, MAX_DEVICES, MAX_FRAME_BYTES, QUEUE_TTL, certificate, clientFrame, handle, now, packet,
   prekeyClaim, revocation, uuid, type Certificate, type Packet, type SendFrame, type ServerFrame,
 } from "../protocol/wire";
 import { configuration, errorResponse, HttpError, json, parseBody, readJson, type Env } from "./environment";
@@ -23,6 +23,8 @@ const MAX_RECEIPTS = 15_000;
 const MAX_AUTH_SOCKETS = 4;
 const MAX_SOCKETS = 48;
 const MAX_REVOCATIONS = 4096;
+const SEND_CLOCK_SKEW = 300;
+const RECEIPT_TTL = 2 * SEND_CLOCK_SKEW + 1;
 
 export class UserMailboxDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -32,7 +34,7 @@ export class UserMailboxDO extends DurableObject<Env> {
         id TEXT PRIMARY KEY, version INTEGER NOT NULL, expires INTEGER NOT NULL, cert TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS revoked (
-        id TEXT PRIMARY KEY, version INTEGER NOT NULL, command TEXT
+        id TEXT PRIMARY KEY, version INTEGER NOT NULL, command TEXT, expires INTEGER NOT NULL
       );
       CREATE TABLE IF NOT EXISTS queue (
         target TEXT NOT NULL, sender TEXT NOT NULL, message TEXT NOT NULL,
@@ -45,6 +47,12 @@ export class UserMailboxDO extends DurableObject<Env> {
         PRIMARY KEY (target, sender), UNIQUE (target, key_index)
       );
     `);
+    if (!this.sql.exec<{ name: string }>("PRAGMA table_info(revoked)").toArray().some(column => column.name === "expires")) {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("ALTER TABLE revoked ADD COLUMN expires INTEGER NOT NULL DEFAULT 0");
+        this.sql.exec("UPDATE revoked SET expires = COALESCE(json_extract(command, '$.issuedAt'), ?) + ?", now(), CERT_TTL + 60);
+      });
+    }
   }
 
   private get sql() { return this.ctx.storage.sql; }
@@ -66,7 +74,7 @@ export class UserMailboxDO extends DurableObject<Env> {
   private removeDevice(id: string) {
     this.sql.exec("DELETE FROM devices WHERE id = ?", id);
     this.sql.exec("DELETE FROM prekey_claims WHERE target = ?", id);
-    this.sql.exec("UPDATE queue SET payload = NULL WHERE target = ?", id);
+    this.sql.exec("DELETE FROM queue WHERE target = ?", id);
     for (const socket of this.ctx.getWebSockets(id)) this.close(socket, 4403, "Device is no longer active.");
   }
 
@@ -89,7 +97,9 @@ export class UserMailboxDO extends DurableObject<Env> {
       if (route !== "api" || first !== "users" || !handle.safeParse(second).success) throw new HttpError(404, "Unknown mailbox.");
       if (third === "devices" && !fourth) {
         if (request.method === "GET") {
-          const revocations = this.sql.exec<{ command: string }>("SELECT command FROM revoked WHERE command IS NOT NULL")
+          const revocations = this.sql.exec<{ command: string }>(
+            "SELECT command FROM revoked WHERE command IS NOT NULL AND expires > ?", now(),
+          )
             .toArray().map(row => revocation.parse(JSON.parse(row.command)));
           return json({ devices: this.currentDevices(), revocations });
         }
@@ -148,10 +158,10 @@ export class UserMailboxDO extends DurableObject<Env> {
     )) throw new HttpError(401, "Device certificate does not match the on-chain identity.");
 
     const version = this.sql.exec<{ version: number | null }>(
-      "SELECT MAX(version) version FROM (SELECT version FROM devices UNION ALL SELECT version FROM revoked)",
+      "SELECT MAX(version) version FROM (SELECT version FROM devices UNION ALL SELECT version FROM revoked WHERE expires > ?)", now(),
     ).one().version;
     if (version !== null && version > cert.keyVersion) throw new HttpError(409, "Identity key version has changed.");
-    if (this.sql.exec("SELECT id FROM revoked WHERE id = ?", cert.deviceId).toArray().length) {
+    if (this.sql.exec("SELECT id FROM revoked WHERE id = ? AND expires > ?", cert.deviceId, now()).toArray().length) {
       throw new HttpError(409, "This device has been removed.");
     }
     const existing = this.storedDevice(cert.deviceId);
@@ -175,19 +185,23 @@ export class UserMailboxDO extends DurableObject<Env> {
       scopeFor(this.config), command, await importMaster(identity.masterPubKey), user, identity.keyVersion,
     )) throw new HttpError(401, "The revocation signature is invalid or expired.");
 
-    this.recordRevocation(command.deviceId, command.keyVersion, JSON.stringify(command));
+    this.recordRevocation(command.deviceId, command.keyVersion, JSON.stringify(command), command.issuedAt + CERT_TTL + 60);
     this.removeDevice(command.deviceId);
+    await this.scheduleAlarm();
     return json({ ok: true });
   }
 
-  private recordRevocation(device: string, version: number, command: string | null) {
+  private recordRevocation(device: string, version: number, command: string | null, expires: number) {
+    this.sql.exec("DELETE FROM revoked WHERE expires <= ?", now());
     const previous = this.sql.exec("SELECT id FROM revoked WHERE id = ?", device).toArray().length;
     if (!previous && this.sql.exec<{ size: number }>("SELECT COUNT(*) size FROM revoked").one().size >= MAX_REVOCATIONS) {
       throw new HttpError(409, "The device revocation limit has been reached.");
     }
     this.sql.exec(
-      "INSERT INTO revoked VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET command = COALESCE(excluded.command, revoked.command), version = MAX(excluded.version, revoked.version)",
-      device, version, command,
+      `INSERT INTO revoked (id, version, command, expires) VALUES (?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET command = COALESCE(excluded.command, revoked.command),
+          version = MAX(excluded.version, revoked.version), expires = MAX(excluded.expires, revoked.expires)`,
+      device, version, command, expires,
     );
   }
 
@@ -264,14 +278,16 @@ export class UserMailboxDO extends DurableObject<Env> {
       }
       if (frame.type === "DELIVERED_ACK") {
         this.sql.exec(
-          "UPDATE queue SET payload = NULL WHERE target = ? AND sender = ? AND message = ?",
-          state.deviceId, frame.senderDeviceId, frame.messageId,
+          "UPDATE queue SET payload = NULL, expires = MIN(expires, ?) WHERE target = ? AND sender = ? AND message = ?",
+          now() + RECEIPT_TTL, state.deviceId, frame.senderDeviceId, frame.messageId,
         );
+        await this.scheduleAlarm();
       }
       if (frame.type === "DEVICE_LOGOUT") {
-        this.recordRevocation(state.deviceId, cert.keyVersion, null);
+        this.recordRevocation(state.deviceId, cert.keyVersion, null, cert.expiresAt);
         this.send(socket, { type: "DEVICE_REMOVED" });
         this.removeDevice(state.deviceId);
+        await this.scheduleAlarm();
       }
     } catch (error) {
       this.send(socket, {
@@ -285,7 +301,7 @@ export class UserMailboxDO extends DurableObject<Env> {
   private async forward(cert: Certificate, frame: SendFrame) {
     const { type: _type, envelopes, ...header } = frame;
     if (frame.senderHandle !== cert.handle || frame.senderDeviceId !== cert.deviceId ||
-        frame.recipientHandle === cert.handle || Math.abs(frame.timestamp - now()) > 300) {
+        frame.recipientHandle === cert.handle || Math.abs(frame.timestamp - now()) > SEND_CLOCK_SKEW) {
       throw new HttpError(400, "Message sender, recipient, or timestamp is invalid.");
     }
     const packets: Packet[] = envelopes.map(envelope => ({ ...header, ...envelope }));
@@ -355,7 +371,7 @@ export class UserMailboxDO extends DurableObject<Env> {
   private async scheduleAlarm() {
     await this.ctx.blockConcurrencyWhile(async () => {
       const { expiry } = this.sql.exec<{ expiry: number | null }>(
-        "SELECT MIN(expires) expiry FROM (SELECT expires FROM queue UNION ALL SELECT expires FROM devices)",
+        "SELECT MIN(expires) expiry FROM (SELECT expires FROM queue UNION ALL SELECT expires FROM devices UNION ALL SELECT expires FROM revoked)",
       ).one();
       const pending = this.ctx.getWebSockets().flatMap(socket => {
         const state = socket.deserializeAttachment() as Attachment | null;
@@ -369,6 +385,7 @@ export class UserMailboxDO extends DurableObject<Env> {
   async alarm() {
     const time = now();
     this.sql.exec("DELETE FROM queue WHERE expires <= ?", time);
+    this.sql.exec("DELETE FROM revoked WHERE expires <= ?", time);
     for (const { id } of this.sql.exec<{ id: string }>("SELECT id FROM devices WHERE expires <= ?", time).toArray()) this.removeDevice(id);
     for (const socket of this.ctx.getWebSockets()) {
       const state = socket.deserializeAttachment() as Attachment | null;

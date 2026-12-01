@@ -8,6 +8,10 @@ const browserHeaders = {
   "Referrer-Policy": "no-referrer",
   "Permissions-Policy": "publickey-credentials-create=(self), publickey-credentials-get=(self), camera=(), microphone=(), geolocation=()",
 };
+const relayRequestHeaders = [
+  "Content-Type", "Origin", "CF-Connecting-IP",
+  "Connection", "Upgrade", "Sec-WebSocket-Key", "Sec-WebSocket-Version", "Sec-WebSocket-Protocol", "Sec-WebSocket-Extensions",
+];
 
 async function assets(request: Request, env: Env) {
   const response = await env.ASSETS.fetch(request);
@@ -34,7 +38,12 @@ async function assets(request: Request, env: Env) {
 }
 
 async function proxyRelay(request: Request, env: Env) {
-  const response = await env.RELAY.fetch(request);
+  const headers = new Headers();
+  for (const key of relayRequestHeaders) {
+    const value = request.headers.get(key);
+    if (value !== null) headers.set(key, value);
+  }
+  const response = await env.RELAY.fetch(new Request(request, { headers }));
   if (response.status === 101 && response.webSocket && request.headers.get("Upgrade")?.toLowerCase() === "websocket" &&
       /^\/api\/users\/[^/]+\/socket\/[^/]+$/.test(new URL(request.url).pathname)) {
     return new Response(null, { status: 101, webSocket: response.webSocket, headers: browserHeaders });
