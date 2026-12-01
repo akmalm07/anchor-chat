@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import fc from "fast-check";
 import { initSync, enroll, encrypt, decrypt } from "../public/olm/anchor_olm.js";
 
 initSync({ module: readFileSync(new URL("../public/olm/anchor_olm_bg.wasm", import.meta.url)) });
@@ -52,4 +53,19 @@ test("consumed keys protect delivered ciphertext and a later DH exchange heals a
   const recovered = send(alice, bob, "after a fresh DH exchange", aliceReply.session);
   assert.throws(() => receive(compromised, alice, recovered.envelope, compromisedSession));
   assert.equal(receive(bob, alice, recovered.envelope, reply.session).text, "after a fresh DH exchange");
+});
+
+test("the WASM parser rejects arbitrary unauthenticated ciphertext without consuming the valid session", () => {
+  const alice = device();
+  const bob = device();
+  const initial = send(alice, bob, "start");
+  const delivered = receive(bob, alice, initial.envelope);
+  const reply = send(bob, alice, "reply", delivered.session);
+  const acknowledged = receive(alice, bob, reply.envelope, initial.session);
+  const next = send(alice, bob, "still usable", acknowledged.session);
+  fc.assert(fc.property(fc.uint8Array({ minLength: 1, maxLength: 384 }), bytes => {
+    const body = Buffer.from(bytes).toString("base64").replace(/=+$/, "");
+    assert.throws(() => receive(bob, alice, JSON.stringify({ type: 1, body }), reply.session));
+  }), { seed: 0x414e4348, numRuns: 256 });
+  assert.equal(receive(bob, alice, next.envelope, reply.session).text, "still usable");
 });

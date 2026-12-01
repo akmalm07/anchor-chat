@@ -1,11 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { importDeviceSigner, importMaster, verify, verifyCertificate, verifyRevocation } from "../protocol/crypto";
-import { base64, challengeBytes, handleHash, packetBytes, prekeyClaimBytes, scopeFor, utf8 } from "../protocol/encoding";
+import { base64, challengeBytes, handleHash, packetBytes, prekeyClaimBytes, scopeFor } from "../protocol/encoding";
 import { deviceEntry, isCommittedDevice } from "../protocol/device-list";
+import { parseJsonFrame } from "../protocol/json";
 import { readAccount, readIdentity } from "../protocol/registry";
 import {
-  AUTH_TTL, CERT_TTL, MAX_DEVICES, MAX_FRAME_BYTES, QUEUE_TTL, certificate, clientFrame, handle, now, packet,
+  AUTH_TTL, CERT_TTL, MAX_DEVICES, MAX_FRAME_BYTES, MAX_MAILBOX_MESSAGES, QUEUE_TTL,
+  boundedArray, certificate, clientFrame, handle, now, packet,
   prekeyClaim, revocation, uuid, type Certificate, type Packet, type SendFrame, type ServerFrame,
 } from "../protocol/wire";
 import { configuration, errorResponse, HttpError, json, parseBody, readJson, type Env } from "./environment";
@@ -17,8 +19,7 @@ type Attachment = {
   nonce: string | null;
 };
 
-const delivery = z.strictObject({ packets: z.array(packet).min(1).max(MAX_DEVICES), sender: certificate });
-const MAX_QUEUE = 750;
+const delivery = z.strictObject({ packets: boundedArray(packet, MAX_DEVICES, 1), sender: certificate });
 const MAX_RECEIPTS = 15_000;
 const MAX_AUTH_SOCKETS = 4;
 const MAX_SOCKETS = 48;
@@ -230,8 +231,7 @@ export class UserMailboxDO extends DurableObject<Env> {
     }
     let frame;
     try {
-      if (typeof data !== "string" || data.length > MAX_FRAME_BYTES || utf8(data).byteLength > MAX_FRAME_BYTES) throw new Error();
-      frame = clientFrame.parse(JSON.parse(data));
+      frame = clientFrame.parse(parseJsonFrame(data));
     } catch {
       this.close(socket, 4400, "Invalid message.");
       return;
@@ -345,7 +345,7 @@ export class UserMailboxDO extends DurableObject<Env> {
           item.targetDeviceId, item.senderDeviceId, item.messageId,
         ).toArray().length;
         if (tombstone) continue;
-        if (this.sql.exec<{ size: number }>("SELECT COUNT(*) size FROM queue WHERE payload IS NOT NULL").one().size >= MAX_QUEUE ||
+        if (this.sql.exec<{ size: number }>("SELECT COUNT(*) size FROM queue WHERE payload IS NOT NULL").one().size >= MAX_MAILBOX_MESSAGES ||
             this.sql.exec<{ size: number }>("SELECT COUNT(*) size FROM queue").one().size >= MAX_RECEIPTS) {
           throw new HttpError(409, "Mailbox is full.");
         }

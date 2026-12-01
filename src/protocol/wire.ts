@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { unbase64 } from "./encoding";
 
 export const CERT_TTL = 30 * 24 * 60 * 60;
 export const QUEUE_TTL = 7 * 24 * 60 * 60;
@@ -6,6 +7,7 @@ export const AUTH_TTL = 30;
 export const MAX_DEVICES = 8;
 export const MAX_TEXT_BYTES = 4096;
 export const MAX_FRAME_BYTES = 100_000;
+export const MAX_MAILBOX_MESSAGES = 750;
 export const now = () => Math.floor(Date.now() / 1000);
 
 export const handle = z.string().regex(/^[a-z][a-z0-9_]{2,23}$/);
@@ -14,10 +16,22 @@ export function normalizeHandle(value: string) {
   if (!result.success) throw new Error("Enter a handle with 3–24 letters, numbers, or underscores, starting with a letter.");
   return result.data;
 }
-export const uuid = z.uuidv4();
+export const uuid = z.uuidv4().refine(value => value === value.toLowerCase());
 const timestamp = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-export const b64 = (min: number, max = min) => z.string().min(min).max(max).regex(/^[A-Za-z0-9_-]+$/);
+export const b64 = (min: number, max = min) => z.string().min(min).max(max).regex(/^[A-Za-z0-9_-]+$/).refine(value => {
+  if (value.length < min || value.length > max) return false;
+  try {
+    unbase64(value);
+    return true;
+  } catch {
+    return false;
+  }
+}, "Expected canonical base64url.");
 const signature = b64(86);
+export function boundedArray<T extends z.ZodType>(schema: T, max: number, min = 0) {
+  return z.custom<unknown[]>(value => Array.isArray(value) && value.length >= min && value.length <= max)
+    .pipe(z.array(schema));
+}
 
 export const certificate = z.strictObject({
   version: z.literal(1),
@@ -25,7 +39,7 @@ export const certificate = z.strictObject({
   handle,
   deviceId: uuid,
   devicePubKey: b64(43),
-  prekeys: z.array(b64(43)).length(32).refine(keys => new Set(keys).size === keys.length),
+  prekeys: boundedArray(b64(43), 32, 32).refine(keys => new Set(keys).size === keys.length),
   signingPubKey: b64(122),
   keyVersion: z.number().int().min(1).max(0xffffffff),
   issuedAt: timestamp,
@@ -75,7 +89,7 @@ export const prekeyClaim = z.strictObject({
 
 export const clientFrame = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("AUTH"), signature }),
-  header.extend({ type: z.literal("MSG_SEND"), envelopes: z.array(envelope).min(1).max(MAX_DEVICES * 2 - 1) }),
+  header.extend({ type: z.literal("MSG_SEND"), envelopes: boundedArray(envelope, MAX_DEVICES * 2 - 1, 1) }),
   z.strictObject({ type: z.literal("DELIVERED_ACK"), messageId: uuid, senderDeviceId: uuid }),
   z.strictObject({ type: z.literal("DEVICE_LOGOUT") }),
 ]);
@@ -93,8 +107,8 @@ export const serverFrame = z.discriminatedUnion("type", [
 export type ServerFrame = z.infer<typeof serverFrame>;
 
 export const directory = z.strictObject({
-  devices: z.array(certificate).max(MAX_DEVICES),
-  revocations: z.array(revocation).max(4096),
+  devices: boundedArray(certificate, MAX_DEVICES),
+  revocations: boundedArray(revocation, 4096),
 });
 export type Directory = z.infer<typeof directory>;
 

@@ -125,12 +125,22 @@ async page => {
     const revoked = revokedIds.find(id => !latest.devices.some(device => device.deviceId === id));
     if (!revoked) throw new Error("The relay did not remove the revoked certificate.");
     const outbound = [];
-    bob.on("websocket", socket => socket.on("framesent", frame => {
-      if (typeof frame.payload === "string") {
+    let observeReplacement;
+    bob.on("websocket", socket => {
+      socket.on("framesent", frame => {
+        if (typeof frame.payload === "string") {
+          const parsed = JSON.parse(frame.payload);
+          if (parsed.type === "MSG_SEND") outbound.push(parsed);
+        }
+      });
+      socket.on("framereceived", frame => {
+        if (typeof frame.payload !== "string") return;
         const parsed = JSON.parse(frame.payload);
-        if (parsed.type === "MSG_SEND") outbound.push(parsed);
-      }
-    }));
+        if (parsed.type === "MSG_DELIVER" && parsed.sender.handle === aliceHandle && parsed.sender.keyVersion === 2) {
+          observeReplacement?.();
+        }
+      });
+    });
     await bob.route(directoryUrl, route => route.fulfill({ json: directoryBeforeRevocation }));
     await bob.reload();
     await waitConnected(bob);
@@ -207,6 +217,17 @@ async page => {
     await bob.getByRole("button", { name: "Send message" }).click();
     await bob.getByText(/The contact safety number changed/).waitFor();
     await startChat(alice, bobHandle);
+    const replacementEnvelope = new Promise(resolve => { observeReplacement = resolve; });
+    await send(alice, "Unverified replacement is held back");
+    await Promise.race([
+      replacementEnvelope,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("The relay did not deliver the replacement envelope.")), 3000)),
+    ]);
+    await bob.getByRole("log").getByText("Unverified replacement is held back", { exact: true })
+      .waitFor({ state: "visible", timeout: 1000 }).then(
+        () => { throw new Error("A message from an unverified replacement key was rendered."); },
+        error => { if (error.name !== "TimeoutError") throw error; },
+      );
     await alice.getByRole("button", { name: "Verify contact" }).click();
     const freshNumber = await alice.getByLabel("Your safety number").innerText();
     await bob.getByRole("button", { name: "Verify contact" }).click();
@@ -217,6 +238,8 @@ async page => {
     await bob.getByRole("button", { name: "Close", exact: true }).click();
     await send(bob, "Verified replacement identity");
     await received(alice, "Verified replacement identity");
+    await send(alice, "Verified inbound replacement identity");
+    await received(bob, "Verified inbound replacement identity");
     return "Passed signup, concurrent and offline Olm delivery, multi-tab sending, revocation, stale relay rejection, QR verification, interrupted passkey recovery, and explicit identity re-verification.";
   } finally {
     await Promise.all(contexts.map(context => context.close()));

@@ -22,7 +22,7 @@ function provider({ result = "0x0102", hash = digest as string, timestamp = time
   };
 }
 
-const read = (...hosts: RpcRead[]) => readQuorum(hosts, 84532, target, "0x1234", time);
+const read = (...hosts: RpcRead[]) => readQuorum(hosts, 84532, target, "0x1234", () => time);
 
 test("registry quorum pins canonical calls and tolerates one disagreeing provider", async () => {
   assert.equal(await read(provider({ head: "0x52" }), provider(), provider({ result: "0x0304", hash: fork })), "0x0102");
@@ -39,4 +39,15 @@ test("hosted endpoints reject insecure schemes, URL credentials and hostname ali
   for (const endpoint of ["http://third.test", "https://user@third.test", "https://third.test/?key=x", "https://ONE.test./other"]) {
     assert.throws(() => independentRpcUrls(["https://one.test", "https://two.test", endpoint]));
   }
+});
+
+test("a block that becomes stale while voting cannot authorize account state", async () => {
+  let clock = time;
+  const source = provider({ timestamp: time - 29 });
+  const delayed: RpcRead = async (method, params) => {
+    const result = await source(method, params);
+    if (method === "eth_call") clock = time + 2;
+    return result;
+  };
+  await assert.rejects(readQuorum([delayed, delayed, delayed], 84532, target, "0x1234", () => clock), /paused/);
 });

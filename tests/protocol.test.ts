@@ -6,6 +6,7 @@ import {
   verifyCertificate, verifyRevocation,
 } from "../src/protocol/crypto";
 import { base64, challengeBytes, packetBytes } from "../src/protocol/encoding";
+import { deviceEntry, deviceListBytes } from "../src/protocol/device-list";
 import { certificate, now } from "../src/protocol/wire";
 
 const scope = "84532:0x0101010101010101010101010101010101010101";
@@ -63,4 +64,18 @@ test("a signed Olm envelope binds the routing fields and the ratchet session", a
   assert.equal(await verify(verifier, signature, packetBytes(scope, { ...packet, sessionId: base64(seed(3)) })), false);
   assert.equal(await verify(verifier, signature, packetBytes(scope, { ...packet, targetDeviceId: crypto.randomUUID() })), false);
   assert.equal(await verify(verifier, signature, packetBytes("different registry", packet)), false);
+});
+
+test("a device signing key cannot authorize a registry enrollment", async () => {
+  const config = {
+    mode: "sepolia", chainId: 84532, registry: "0x0101010101010101010101010101010101010101", rpcUrl: "https://registry.test/",
+  } as const;
+  const master = await deriveMaster(seed(7), scope);
+  const device = await issueDevice(scope, "alice", 1, master, olm);
+  const bytes = deviceListBytes(config, {
+    handle: "alice", keyVersion: 1, version: "2", deadline: now() + 180, entries: [deviceEntry(config, device.cert)],
+  });
+  const deviceProof = await sign(device.signing, bytes);
+  assert.equal(await verify(await importDeviceSigner(device.cert.signingPubKey), deviceProof, bytes), true);
+  assert.equal(await verify(await importMaster(master.publicKey), deviceProof, bytes), false);
 });

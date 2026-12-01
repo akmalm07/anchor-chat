@@ -40,10 +40,11 @@ async function registryRead(config: PublicConfig, user: string, name: "getIdenti
     const endpoints = independentRpcUrls(config.rpcUrls ?? []);
     response = await readQuorum(endpoints.map(endpoint => {
       const transport = http(endpoint, {
-        timeout: 5_000, retryCount: 0, fetchOptions: { redirect: "error", cache: "no-store" },
+        timeout: 5_000, retryCount: 0, maxResponseBodySize: 65_536,
+        fetchOptions: { redirect: "error", cache: "no-store" },
       })({ chain: baseSepolia });
       return (method, params) => transport.request({ method, params });
-    }), config.chainId, address, data, Math.floor(Date.now() / 1000));
+    }), config.chainId, address, data);
   }
   return response;
 }

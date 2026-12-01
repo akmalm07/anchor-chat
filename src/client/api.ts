@@ -9,6 +9,7 @@ import { b64, CERT_TTL, directory, now, publicConfig, type Certificate, type Pub
 import { recordDeviceTrust } from "./storage";
 import type { RecoveryUpdate } from "@/protocol/recovery";
 import { independentRpcUrls } from "@/protocol/rpc-quorum";
+import { parseJsonStream } from "@/protocol/json";
 
 type Account = NonNullable<Awaited<ReturnType<typeof readAccount>>>;
 
@@ -26,7 +27,7 @@ export async function verifyCommittedCertificate(config: PublicConfig, cert: Cer
     await verifyCertificate(scopeFor(config), cert, await importMaster(account.masterPubKey), cert.handle, account.keyVersion);
 }
 
-async function request(path: string, body?: unknown): Promise<unknown> {
+async function request(path: string, body?: unknown, limit = 16_384): Promise<unknown> {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
@@ -34,8 +35,12 @@ async function request(path: string, body?: unknown): Promise<unknown> {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
-  const data = await response.json() as { error?: string };
-  if (!response.ok) throw new Error(data.error || "The service did not complete the request.");
+  if (!response.body) throw new Error("The service returned an empty response.");
+  const data = await parseJsonStream(response.body, limit);
+  if (!response.ok) {
+    const error = z.object({ error: z.string().max(200) }).safeParse(data);
+    throw new Error(error.success ? error.data.error : "The service did not complete the request.");
+  }
   return data;
 }
 
@@ -82,7 +87,7 @@ export async function claimPrekey(config: PublicConfig, sender: Device, target: 
 }
 export async function verifiedDirectory(config: PublicConfig, user: string) {
   const [identity, result] = await Promise.all([
-    readAccount(config, user), request(`/api/users/${user}/devices`),
+    readAccount(config, user), request(`/api/users/${user}/devices`, undefined, 1_250_000),
   ]);
   if (!identity) return null;
   const response = directory.parse(result);

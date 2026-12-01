@@ -1,6 +1,6 @@
 import { encodeAbiParameters, hexToBytes, keccak256, type Address, type Hex } from "viem";
 import { certificateBytes, handleHash, scopeFor } from "./encoding";
-import { b64, handle, type Certificate, type PublicConfig } from "./wire";
+import { b64, boundedArray, handle, type Certificate, type PublicConfig } from "./wire";
 import { z } from "zod";
 
 const entry = z.strictObject({
@@ -13,7 +13,7 @@ export const deviceListUpdate = z.strictObject({
   keyVersion: z.number().int().min(1).max(0xffffffff),
   version: z.string().regex(/^[1-9][0-9]{0,18}$/),
   deadline: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  entries: z.array(entry).max(8),
+  entries: boundedArray(entry, 8),
   signature: b64(86),
 });
 export type DeviceListBody = Omit<z.infer<typeof deviceListUpdate>, "signature">;

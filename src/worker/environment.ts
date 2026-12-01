@@ -1,5 +1,6 @@
 import { publicConfig, type PublicConfig } from "../protocol/wire";
 import { independentRpcUrls } from "../protocol/rpc-quorum";
+import { JsonLimitError, parseJsonStream } from "../protocol/json";
 import type { SponsorBudgetDO } from "./sponsor-budget";
 
 export type RegistryEnv = {
@@ -68,24 +69,10 @@ export async function readJson(request: Request, limit = 16_384): Promise<unknow
   if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json" || !request.body) {
     throw new HttpError(415, "Expected JSON.");
   }
-  const reader = request.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let decoded = "";
   try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > limit) {
-        await reader.cancel();
-        throw new HttpError(413, "Request is too large.");
-      }
-      decoded += decoder.decode(value, { stream: true });
-    }
-    return JSON.parse(decoded + decoder.decode());
+    return await parseJsonStream(request.body, limit);
   } catch (error) {
-    if (error instanceof HttpError) throw error;
+    if (error instanceof JsonLimitError) throw new HttpError(413, "Request is too large.");
     throw new HttpError(400, "Invalid JSON.");
   }
 }

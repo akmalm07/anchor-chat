@@ -24,11 +24,15 @@ export function independentRpcUrls(values: readonly string[]) {
 
 export type RpcRead = (method: string, params: unknown[]) => Promise<unknown>;
 
-export async function readQuorum(readers: readonly RpcRead[], chainId: number, target: Hex, payload: Hex, seconds: number): Promise<Hex> {
+export async function readQuorum(
+  readers: readonly RpcRead[], chainId: number, target: Hex, payload: Hex,
+  clock = () => Math.floor(Date.now() / 1000),
+): Promise<Hex> {
   if (readers.length !== 3) throw new Error("The registry RPC quorum is unavailable.");
   const unavailable = () => new Error("Registry providers could not agree on current state. Account operations are paused.");
   const fresh = (timestamp: string) => {
     const time = BigInt(timestamp);
+    const seconds = clock();
     return time >= BigInt(seconds - 30) && time <= BigInt(seconds + 10);
   };
   const heads = (await Promise.allSettled(readers.map(async read => {
@@ -49,12 +53,13 @@ export async function readQuorum(readers: readonly RpcRead[], chainId: number, t
     const result = callResult.parse(await read("eth_call", [
       { to: target, data: payload }, { blockHash: digest, requireCanonical: true },
     ])).toLowerCase() as Hex;
-    return { digest, result };
+    return { digest, result, timestamp: header.timestamp };
   }));
   const counted = new Map<string, number>();
   for (const vote of votes) {
     if (vote.status !== "fulfilled") continue;
-    const { digest, result } = vote.value;
+    const { digest, result, timestamp } = vote.value;
+    if (!fresh(timestamp)) continue;
     const key = `${digest}:${result}`;
     const count = (counted.get(key) ?? 0) + 1;
     if (count >= 2) return result;

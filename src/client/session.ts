@@ -2,8 +2,9 @@ import { sign, type Device } from "@/protocol/crypto";
 import { challengeBytes, scopeFor } from "@/protocol/encoding";
 import { readAccount } from "@/protocol/registry";
 import { isCommittedDevice } from "@/protocol/device-list";
+import { parseJsonFrame } from "@/protocol/json";
 import {
-  MAX_FRAME_BYTES, QUEUE_TTL, now, serverFrame, type ClientFrame, type Packet, type PublicConfig, type ServerFrame,
+  MAX_MAILBOX_MESSAGES, QUEUE_TTL, now, serverFrame, type ClientFrame, type Packet, type PublicConfig, type ServerFrame,
 } from "@/protocol/wire";
 import { verifiedDirectory, verifyCommittedCertificate } from "./api";
 import { saveMessage, type Message } from "./storage";
@@ -27,6 +28,7 @@ export class ChatSession {
   private recent: Draft | undefined;
   private directories = new Map<string, { expires: number; lookup: Promise<Directory> }>();
   private incoming = Promise.resolve();
+  private incomingCount = 0;
   private readonly scope: string;
 
   constructor(
@@ -72,12 +74,19 @@ export class ChatSession {
     this.socket = socket;
     this.handshake = setTimeout(() => socket.close(), 8_000);
     socket.onmessage = event => {
-      if (socket !== this.socket || typeof event.data !== "string" || event.data.length > MAX_FRAME_BYTES) return;
+      if (socket !== this.socket) return;
       try {
-        const frame = serverFrame.parse(JSON.parse(event.data));
+        const frame = serverFrame.parse(parseJsonFrame(event.data));
         if (frame.type === "MSG_DELIVER") {
+          if (this.incomingCount >= MAX_MAILBOX_MESSAGES) {
+            socket.close();
+            return;
+          }
+          this.incomingCount++;
           this.incoming = this.incoming.then(() => this.receive(socket, frame)).catch(() => {
             if (socket === this.socket) socket.close();
+          }).finally(() => {
+            this.incomingCount--;
           });
         } else {
           void this.handle(socket, frame).catch(() => socket.close());
