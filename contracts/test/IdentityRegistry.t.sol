@@ -5,18 +5,24 @@ import {IdentityRegistry} from "../src/IdentityRegistry.sol";
 
 interface Vm {
     function signP256(uint256 privateKey, bytes32 digest) external pure returns (bytes32, bytes32);
+    function prank(address sender) external;
 }
 
-contract IdentityRegistryTest {
-    Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
-    IdentityRegistry private registry;
-    bytes32 private constant ALICE = keccak256("alice");
-    bytes private constant KEY =
+abstract contract RegistryTestKeys {
+    Vm internal constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    bytes32 internal constant ALICE = keccak256("alice");
+    bytes internal constant KEY =
         hex"046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5";
-    bytes private constant BACKUP =
+    bytes internal constant BACKUP =
         hex"047cf27b188d034f7e8a52380304b51ac3c08969e277f21b35a60b48fc4766997807775510db8ed040293d9ac69f7430dbba7dade63ce982299e04b79d227873d1";
-    bytes private constant NEW_KEY =
+    bytes internal constant NEW_KEY =
         hex"045ecbe4d1a6330a44c8f7ef951d4bf165e6c6b721efada985fb41661bc6e7fd6c8734640c4998ff7e374b06ce1a64a2ecd82ab036384fb83d9a79b127a27d5032";
+    bytes internal constant DIFFERENT_KEY =
+        hex"04e2534a3532d08fbba02dde659ee62bd0031fe2db785596ef509302446b030852e0f1575a4c633cc719dfee5fda862d764efc96c3f30ee0055c42c23f184ed8c6";
+}
+
+contract IdentityRegistryTest is RegistryTestKeys {
+    IdentityRegistry private registry;
 
     function setUp() public {
         registry = new IdentityRegistry();
@@ -46,6 +52,38 @@ contract IdentityRegistryTest {
         (bool ok, bytes memory result) = address(registry).call(abi.encodeCall(registry.rotateWithRecovery,
             (ALICE, 1, 1, uint64(block.timestamp + 100), NEW_KEY, bytes32(0), bytes32(0))));
         require(!ok && keccak256(result) == keccak256(abi.encodeWithSelector(IdentityRegistry.Unauthorized.selector)));
+    }
+
+    function testFuzzRecoveryAuthorizationBindsDestinationAndCanBeRelayedByAnyone(address sender) public {
+        registry.registerMasterKey(ALICE, KEY);
+        uint64 deadline = uint64(block.timestamp + 180);
+        (bytes32 r, bytes32 s) = VM.signP256(1, recoveryDigest("set-recovery", 1, 1, deadline, BACKUP));
+        registry.setRecoveryKey(ALICE, 1, 1, deadline, BACKUP, r, s);
+        (r, s) = VM.signP256(2, recoveryDigest("rotate-with-recovery", 1, 1, deadline, NEW_KEY));
+
+        VM.prank(sender);
+        require(!tryRecovery(registry, deadline + 1, NEW_KEY, r, s));
+        require(!tryRecovery(registry, deadline, DIFFERENT_KEY, r, s));
+        require(!tryRecovery(configuredOtherRegistry(deadline), deadline, NEW_KEY, r, s));
+
+        VM.prank(sender);
+        registry.rotateWithRecovery(ALICE, 1, 1, deadline, NEW_KEY, r, s);
+        IdentityRegistry.Identity memory identity = registry.getIdentity(ALICE);
+        require(identity.owner == address(this) && keccak256(identity.masterPubKey) == keccak256(NEW_KEY));
+        require(!tryRecovery(registry, deadline, NEW_KEY, r, s) && registry.getRecovery(ALICE).publicKey.length == 0);
+    }
+
+    function configuredOtherRegistry(uint64 deadline) private returns (IdentityRegistry other) {
+        other = new IdentityRegistry();
+        other.registerMasterKey(ALICE, KEY);
+        bytes32 digest = sha256(abi.encode("anchor-chat/recovery/v1", "set-recovery", block.chainid,
+            address(other), ALICE, uint32(1), uint64(1), deadline, BACKUP));
+        (bytes32 r, bytes32 s) = VM.signP256(1, digest);
+        other.setRecoveryKey(ALICE, 1, 1, deadline, BACKUP, r, s);
+    }
+
+    function tryRecovery(IdentityRegistry target, uint64 deadline, bytes memory next, bytes32 r, bytes32 s) private returns (bool ok) {
+        (ok,) = address(target).call(abi.encodeCall(target.rotateWithRecovery, (ALICE, 1, 1, deadline, next, r, s)));
     }
 
     function testDeviceListCommitRejectsTamperingAndReplay() public {

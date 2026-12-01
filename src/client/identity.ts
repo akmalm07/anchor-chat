@@ -61,7 +61,7 @@ async function unlock(config: PublicConfig, user: string) {
   const identity = await readIdentity(config, user);
   if (!identity) throw new Error("That handle has no registered identity.");
   const scope = scopeFor(config);
-  const master = await deriveMaster(await readPasskeySeed(user), scope);
+  const master = await deriveMaster(await readPasskeySeed(), scope);
   if (master.publicKey !== identity.masterPubKey) {
     throw new Error("This passkey does not match the on-chain identity. Use the original synced passkey.");
   }
@@ -89,6 +89,13 @@ export async function newRecoveryCode(config: PublicConfig, user: string) {
 
 const recoveryMaster = async (config: PublicConfig, code: string) => deriveMaster(unbase64(code.trim()), `${scopeFor(config)}/recovery`);
 
+async function forwardRecovery(config: PublicConfig, update: RecoveryUpdate, signer: MasterIdentity) {
+  const signature = await signRegistry(signer, recoveryBytes(config, update));
+  await submitRecovery(update, signature).catch(() => {
+    // A missing relay response gives no information about on-chain execution.
+  });
+}
+
 export async function enrollRecovery(config: PublicConfig, user: string, code: string) {
   const backup = await readRecovery(config, user);
   if (backup.publicKey !== "0x") throw new Error("A recovery code is already configured.");
@@ -98,7 +105,7 @@ export async function enrollRecovery(config: PublicConfig, user: string, code: s
     action: "set-recovery", handle: user, keyVersion, revision: (backup.revision + 1n).toString(),
     deadline: now() + 180, key: recovery.publicKey,
   };
-  await submitRecovery(update, await signRegistry(master, recoveryBytes(config, update)));
+  await forwardRecovery(config, update, master);
   const current = await readRecovery(config, user);
   if (current.revision !== BigInt(update.revision) || current.publicKey !== recovery.publicKey) {
     throw new Error("The registry did not confirm this recovery code.");
@@ -111,15 +118,15 @@ export async function recoverIdentity(config: PublicConfig, user: string, code: 
   const recovery = await recoveryMaster(config, code).catch(() => { throw new Error("Enter the complete recovery code."); });
   if (backup.publicKey !== recovery.publicKey) throw new Error("The recovery code does not match this handle.");
   const scope = scopeFor(config);
-  const { seed, owner } = await createPasskey(user);
+  const { seed, owner } = await createPasskey(user, true);
   const expected = await deriveMaster(seed, scope);
-  const master = await deriveMaster(await readPasskeySeed(user, unbase64(owner.id).buffer), scope);
+  const master = await deriveMaster(await readPasskeySeed(unbase64(owner.id).buffer), scope);
   if (master.publicKey !== expected.publicKey) throw new Error("The new passkey did not reproduce its identity.");
   const update: RecoveryUpdate = {
     action: "rotate-with-recovery", handle: user, keyVersion: identity.keyVersion, revision: backup.revision.toString(),
     deadline: now() + 180, key: master.publicKey,
   };
-  await submitRecovery(update, await signRegistry(recovery, recoveryBytes(config, update)));
+  await forwardRecovery(config, update, recovery);
   const rotated = await readIdentity(config, user);
   if (rotated?.masterPubKey !== master.publicKey || rotated.keyVersion !== identity.keyVersion + 1) {
     throw new Error("The registry did not confirm the new identity.");

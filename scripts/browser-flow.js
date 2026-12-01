@@ -2,6 +2,7 @@ async page => {
   const browser = page.context().browser();
   if (!browser) throw new Error("Playwright could not open isolated browser contexts.");
   const contexts = [];
+  const authenticators = new Map();
   const origin = new URL(page.url()).origin;
   const linkedOrigin = `http://localhost:${Number(new URL(origin).port) + 1}`;
   const suffix = Date.now().toString(36);
@@ -15,13 +16,14 @@ async page => {
     await tab.goto(origin);
     const cdp = await context.newCDPSession(tab);
     await cdp.send("WebAuthn.enable", { enableUI: false });
-    await cdp.send("WebAuthn.addVirtualAuthenticator", {
+    const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
       options: {
         protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true,
         hasUserVerification: true, automaticPresenceSimulation: true, isUserVerified: true,
         hasPrf: true, hasHmacSecret: true, defaultBackupEligibility: true, defaultBackupState: true,
       },
     });
+    authenticators.set(tab, { cdp, authenticatorId });
     return tab;
   }
 
@@ -176,9 +178,30 @@ async page => {
     const badCode = alice.locator(".auth-form .notice");
     await badCode.waitFor({ timeout: 7000 });
     if (!/Enter the complete|does not match/.test(await badCode.innerText())) throw new Error(await badCode.innerText());
+    const { cdp, authenticatorId } = authenticators.get(alice);
+    const original = (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
+    const recoveryUrl = "**/api/recovery";
+    await alice.route(recoveryUrl, route => route.abort());
     await alice.getByLabel("Recovery code", { exact: true }).fill(recovery);
     await alice.getByRole("button", { name: "Create replacement passkey" }).click();
+    await alice.getByText("The registry did not confirm the new identity.", { exact: true }).waitFor();
+    const staged = (await cdp.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
+    if (original.length !== 1 || staged.length !== 2 ||
+      !staged.some(item => item.credentialId === original[0].credentialId && item.userHandle === original[0].userHandle)) {
+      throw new Error("An unconfirmed recovery replaced the current passkey.");
+    }
+    await cdp.send("WebAuthn.removeCredential", {
+      authenticatorId, credentialId: staged.find(item => item.credentialId !== original[0].credentialId).credentialId,
+    });
+    await alice.unroute(recoveryUrl);
+    await alice.route(recoveryUrl, async route => {
+      const response = await route.fetch();
+      if (!response.ok()) return route.fulfill({ response });
+      await route.abort();
+    });
+    await alice.getByRole("button", { name: "Create replacement passkey" }).click();
     await waitConnected(alice);
+    await alice.unroute(recoveryUrl);
     await alice.getByText("Conversations will appear here.", { exact: true }).waitFor();
     await bob.getByRole("textbox", { name: "Message", exact: true }).fill("Identity change must pause this send");
     await bob.getByRole("button", { name: "Send message" }).click();
@@ -194,7 +217,7 @@ async page => {
     await bob.getByRole("button", { name: "Close", exact: true }).click();
     await send(bob, "Verified replacement identity");
     await received(alice, "Verified replacement identity");
-    return "Passed signup, concurrent and offline Olm delivery, multi-tab sending, revocation, stale relay rejection, QR verification, passkey recovery, and explicit identity re-verification.";
+    return "Passed signup, concurrent and offline Olm delivery, multi-tab sending, revocation, stale relay rejection, QR verification, interrupted passkey recovery, and explicit identity re-verification.";
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }

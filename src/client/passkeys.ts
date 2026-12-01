@@ -1,6 +1,6 @@
 import { p256 } from "@noble/curves/nist.js";
-import { bytesToHex, hexToBytes } from "viem";
-import { base64, handleHash, utf8 } from "@/protocol/encoding";
+import { bytesToHex } from "viem";
+import { base64, utf8 } from "@/protocol/encoding";
 import { rawPublicKeyHex, type MasterIdentity } from "@/protocol/crypto";
 
 const prfInput = utf8("e2ee-chat-master-seed-v1");
@@ -20,7 +20,7 @@ function requireWebAuthn() {
   }
 }
 
-export async function readPasskeySeed(user: string, credentialId?: ArrayBuffer): Promise<Uint8Array<ArrayBuffer>> {
+export async function readPasskeySeed(credentialId?: ArrayBuffer): Promise<Uint8Array<ArrayBuffer>> {
   requireWebAuthn();
   const options: PublicKeyCredentialRequestOptions = {
     rpId: location.hostname,
@@ -34,9 +34,8 @@ export async function readPasskeySeed(user: string, credentialId?: ArrayBuffer):
   if (!(assertion instanceof PublicKeyCredential) || !(assertion.response instanceof AuthenticatorAssertionResponse)) {
     throw new Error("Passkey sign-in was cancelled.");
   }
-  const userHandle = assertion.response.userHandle;
-  if ((userHandle && bytesToHex(new Uint8Array(userHandle)) !== handleHash(user)) || (!userHandle && !credentialId)) {
-    throw new Error("Choose the passkey associated with this handle.");
+  if (credentialId && assertion.id !== base64(new Uint8Array(credentialId))) {
+    throw new Error("The browser returned a different passkey.");
   }
   const result = prfResult(assertion)?.results?.first;
   if (result?.byteLength !== 32) {
@@ -45,12 +44,13 @@ export async function readPasskeySeed(user: string, credentialId?: ArrayBuffer):
   return new Uint8Array(result);
 }
 
-export async function createPasskey(user: string) {
+export async function createPasskey(user: string, replacement = false) {
   requireWebAuthn();
+  const label = replacement ? `@${user} (replacement)` : `@${user}`;
   const credential = await navigator.credentials.create({
     publicKey: {
       rp: { name: "Anchor Chat", id: location.hostname },
-      user: { id: Uint8Array.from(hexToBytes(handleHash(user))), name: `@${user}`, displayName: `@${user}` },
+      user: { id: crypto.getRandomValues(new Uint8Array(64)), name: label, displayName: label },
       challenge: crypto.getRandomValues(new Uint8Array(32)),
       pubKeyCredParams: [{ type: "public-key", alg: -7 }],
       authenticatorSelection: { residentKey: "required", userVerification: "required" },
@@ -69,7 +69,7 @@ export async function createPasskey(user: string) {
   const key = await crypto.subtle.importKey("spki", spki, curve, true, ["verify"]);
   const xy = rawPublicKeyHex(await crypto.subtle.exportKey("raw", key));
   const result = prf.results?.first;
-  const seed = result?.byteLength === 32 ? new Uint8Array(result) : await readPasskeySeed(user, credential.rawId);
+  const seed = result?.byteLength === 32 ? new Uint8Array(result) : await readPasskeySeed(credential.rawId);
   // Coinbase Smart Account encodes its WebAuthn owner as x || y, without the SEC1 prefix.
   return { seed, owner: { id: credential.id, publicKey: `0x${xy.slice(4)}` as const } };
 }
