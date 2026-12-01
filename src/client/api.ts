@@ -4,11 +4,27 @@ import { encodeFunctionData, http, type Address, type Hex } from "viem";
 import { importMaster, sign, verifyCertificate, verifyRevocation, type Device } from "@/protocol/crypto";
 import { handleHash, prekeyClaimBytes, scopeFor } from "@/protocol/encoding";
 import { readAccount, readIdentity, registryAbi, registryClient } from "@/protocol/registry";
-import { committedDevices, type DeviceListBody } from "@/protocol/device-list";
+import { committedDevices, isCommittedDevice, type DeviceListBody } from "@/protocol/device-list";
 import { b64, CERT_TTL, directory, now, publicConfig, type Certificate, type PublicConfig, type Revocation } from "@/protocol/wire";
 import { recordDeviceTrust } from "./storage";
 import type { RecoveryUpdate } from "@/protocol/recovery";
 import { independentRpcUrls } from "@/protocol/rpc-quorum";
+
+type Account = NonNullable<Awaited<ReturnType<typeof readAccount>>>;
+
+function observeAccount(config: PublicConfig, user: string, account: Account, time: number, revocations: Revocation[] = []) {
+  return recordDeviceTrust(`${scopeFor(config)}:${user}`, {
+    keyVersion: account.keyVersion, version: account.list.version, commitment: account.list.commitment,
+    revoked: revocations.map(command => ({ id: command.deviceId, expires: command.issuedAt + CERT_TTL + 60 })),
+  }, time);
+}
+
+export async function verifyCommittedCertificate(config: PublicConfig, cert: Certificate, account: Account | null, time = now()) {
+  if (!account) return false;
+  const revoked = await observeAccount(config, cert.handle, account, time);
+  return !revoked.has(cert.deviceId) && isCommittedDevice(config, account.list.entries, cert, time) &&
+    await verifyCertificate(scopeFor(config), cert, await importMaster(account.masterPubKey), cert.handle, account.keyVersion);
+}
 
 async function request(path: string, body?: unknown): Promise<unknown> {
   const response = await fetch(path, {
@@ -73,10 +89,7 @@ export async function verifiedDirectory(config: PublicConfig, user: string) {
     await verifyRevocation(scope, command, master, user, identity.keyVersion) ? command : null,
   ))).filter(command => command !== null);
   const time = now();
-  const revoked = await recordDeviceTrust(`${scope}:${user}`, {
-    keyVersion: identity.keyVersion, version: identity.list.version, commitment: identity.list.commitment,
-    revoked: revocations.map(command => ({ id: command.deviceId, expires: command.issuedAt + CERT_TTL + 60 })),
-  }, time);
+  const revoked = await observeAccount(config, user, identity, time, revocations);
   const verified = (await Promise.all(response.devices.map(async cert =>
     await verifyCertificate(scope, cert, master, user, identity.keyVersion) ? cert : null,
   ))).filter(cert => cert !== null);

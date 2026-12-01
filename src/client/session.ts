@@ -1,10 +1,11 @@
-import { sign, verifyCertificate, type Device } from "@/protocol/crypto";
+import { sign, type Device } from "@/protocol/crypto";
 import { challengeBytes, scopeFor } from "@/protocol/encoding";
 import { readAccount } from "@/protocol/registry";
+import { isCommittedDevice } from "@/protocol/device-list";
 import {
   MAX_FRAME_BYTES, QUEUE_TTL, now, serverFrame, type ClientFrame, type Packet, type PublicConfig, type ServerFrame,
 } from "@/protocol/wire";
-import { verifiedDirectory } from "./api";
+import { verifiedDirectory, verifyCommittedCertificate } from "./api";
 import { saveMessage, type Message } from "./storage";
 import { encryptForDevice, receiveOlm } from "./olm";
 import { assertContactUnchanged } from "./contacts";
@@ -25,7 +26,6 @@ export class ChatSession {
   private logout: ((confirmed: boolean) => void) | undefined;
   private recent: Draft | undefined;
   private directories = new Map<string, { expires: number; lookup: Promise<Directory> }>();
-  private knownRevocations = new Set<string>();
   private incoming = Promise.resolve();
   private readonly scope: string;
 
@@ -93,21 +93,16 @@ export class ChatSession {
       this.rejectPending();
       this.logout?.(false);
       if (!this.desired) return;
-      if ([4401, 4403, 4429].includes(event.code)) {
-        this.status(event.code === 4429 ? "offline" : "removed");
-        if (event.code === 4429) this.retry = setTimeout(() => this.connect(), 5_000);
-        return;
-      }
       this.status("offline");
-      this.retry = setTimeout(() => void this.reconnect(), 2_500);
+      this.retry = setTimeout(() => void this.reconnect(), event.code === 4429 ? 5_000 : 2_500);
     };
   }
 
   private async reconnect() {
     if (!this.desired) return;
     try {
-      const directory = await this.lookup(this.device.cert.handle, true);
-      if (!directory?.devices.some(cert => cert.deviceId === this.device.cert.deviceId)) {
+      const cert = this.device.cert;
+      if (!await verifyCommittedCertificate(this.config, cert, await readAccount(this.config, cert.handle))) {
         if (this.desired) this.status("removed");
         return;
       }
@@ -146,11 +141,7 @@ export class ChatSession {
     const cached = this.directories.get(user);
     if (!refresh && cached && cached.expires > now()) return cached.lookup;
     if (this.directories.size >= 64) this.directories.delete(this.directories.keys().next().value!);
-    const lookup = verifiedDirectory(this.config, user).then(directory => {
-      for (const deviceId of directory?.revoked ?? []) this.knownRevocations.add(`${user}:${deviceId}`);
-      if (directory) directory.devices = directory.devices.filter(cert => !this.isRevoked(user, cert.deviceId));
-      return directory;
-    }).catch(error => {
+    const lookup = verifiedDirectory(this.config, user).catch(error => {
       if (this.directories.get(user)?.lookup === lookup) this.directories.delete(user);
       throw error;
     });
@@ -158,19 +149,25 @@ export class ChatSession {
     return lookup;
   }
 
-  private isRevoked(user: string, deviceId: string) {
-    return this.knownRevocations.has(`${user}:${deviceId}`);
-  }
-
   private async receive(socket: WebSocket, frame: Extract<ServerFrame, { type: "MSG_DELIVER" }>) {
     if (socket !== this.socket || !this.desired) return;
     const { sender, packet } = frame;
     if (packet.timestamp > now() + 300 || packet.timestamp < now() - QUEUE_TTL - 300) return;
+    const own = this.device.cert;
     if (packet.senderHandle !== sender.handle || packet.senderDeviceId !== sender.deviceId ||
-        packet.targetDeviceId !== this.device.cert.deviceId || this.isRevoked(sender.handle, sender.deviceId)) return;
-    const directory = await this.lookup(sender.handle);
-    if (!directory || this.isRevoked(sender.handle, sender.deviceId) ||
-        !await verifyCertificate(this.scope, sender, directory.master, sender.handle, directory.identity.keyVersion)) return;
+        packet.targetHandle !== own.handle || packet.targetDeviceId !== own.deviceId) return;
+    const ownRead = readAccount(this.config, own.handle);
+    const [remote, local] = await Promise.all([
+      sender.handle === own.handle ? ownRead : readAccount(this.config, sender.handle), ownRead,
+    ]);
+    const [senderAllowed, receiverAllowed] = await Promise.all([
+      verifyCommittedCertificate(this.config, sender, remote), verifyCommittedCertificate(this.config, own, local),
+    ]);
+    if (!senderAllowed || !receiverAllowed || !remote || !local || socket !== this.socket || !this.desired) return;
+    if (sender.handle !== own.handle) {
+      try { await assertContactUnchanged(this.config, own.handle, sender.handle, local, remote); }
+      catch { return; }
+    }
     let message: Message | null;
     try {
       message = await receiveOlm(this.config, packet, this.device, sender);
@@ -197,7 +194,9 @@ export class ChatSession {
     if (user === own.handle) throw new Error("Choose another handle to start a conversation.");
     const [recipient, account] = await Promise.all([this.lookup(user, true), this.lookup(own.handle, true)]);
     if (!recipient) throw new Error("The recipient identity is unavailable.");
-    if (!account?.devices.some(cert => cert.deviceId === own.deviceId)) throw new Error("This device is no longer active.");
+    if (!account || account.revoked.has(own.deviceId) || !isCommittedDevice(this.config, account.identity.list.entries, own, now())) {
+      throw new Error("This device is no longer active.");
+    }
     await assertContactUnchanged(this.config, own.handle, user, account.identity, recipient.identity);
     if (!recipient.devices.length) throw new Error("The recipient has no verified active devices.");
 

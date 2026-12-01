@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deriveMaster } from "../src/client/passkeys";
+import { verifyCommittedCertificate } from "../src/client/api";
 import { advanceDeviceTrust, recordDeviceTrust } from "../src/client/storage";
 import { issueDevice } from "../src/protocol/crypto";
 import { committedDevices, deviceEntry, onChainEntries } from "../src/protocol/device-list";
@@ -34,4 +35,23 @@ test("fresh storage connections retain verified revocation and reject rollback",
   await assert.rejects(recordDeviceTrust("scope:alice", { ...saved, version: 1n }, time), /older or conflicting/);
   await assert.rejects(recordDeviceTrust("scope:alice", { ...saved, commitment: "fork" }, time), /older or conflicting/);
   assert.deepEqual(advanceDeviceTrust(saved, { ...saved, revoked: [] }, time + 60).revoked, []);
+});
+
+test("incoming certificates require current registry membership even with a valid master signature", async () => {
+  const time = now();
+  const scope = scopeFor(config);
+  const master = await deriveMaster(new Uint8Array(32).fill(9), scope);
+  const olm = { identity: base64(new Uint8Array(32)), prekeys: Array.from({ length: 32 }, (_, index) => base64(new Uint8Array(32).fill(index))) };
+  const active = (await issueDevice(scope, "receiver", 1, master, olm)).cert;
+  const pending = (await issueDevice(scope, "receiver", 1, master, olm)).cert;
+  const before = {
+    owner: config.registry, masterPubKey: master.publicKey, keyVersion: 1,
+    list: { version: 1n, commitment: `0x${"a".repeat(64)}` as const, entries: onChainEntries([deviceEntry(config, active)]) },
+  };
+  assert.equal(await verifyCommittedCertificate(config, active, before, time), true);
+  assert.equal(await verifyCommittedCertificate(config, pending, before, time), false);
+  assert.equal(await verifyCommittedCertificate(config, { ...active, signingPubKey: pending.signingPubKey }, before, time), false);
+  const after = { ...before, list: { version: 2n, commitment: `0x${"b".repeat(64)}` as const, entries: [] } };
+  assert.equal(await verifyCommittedCertificate(config, active, after, time), false);
+  await assert.rejects(verifyCommittedCertificate(config, active, before, time), /older or conflicting/);
 });

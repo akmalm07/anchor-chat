@@ -10,6 +10,8 @@ This quorum depends on an uncompromised frontend and clock, independently operat
 
 Enrollment, explicit revocation, and online sign-out submit on-chain device list updates. Sign-out clears local keys if an update cannot be confirmed and warns that the device may still be authorized. On Sepolia, configure a dedicated, funded `DEVICE_LIST_RELAYER_KEY` as a private relay secret. It submits master-signed updates and pays their gas. Local mode uses Anvil's funded development account. Deploy the updated registry at a new address, which changes the identity derivation scope. Existing registries require a separate migration plan.
 
+Before decrypting an inbound envelope, the browser verifies current registry membership and the exact signed certificate for both devices and checks its persistent checkpoints. This path does not need the relay's directory or revocation declarations. A relay disconnect is not by itself proof of revocation. The relay also checks both devices' committed membership before allocating a prekey. A queued message from a subsequently revoked device can be dropped because the receiver cannot prove it was encrypted before revocation.
+
 ## Message encryption
 
 The browser uses Matrix's maintained vodozemac Rust library through a thin WebAssembly adapter. The native Signal package requires a Node addon. vodozemac supplies Olm's Double Ratchet and asynchronous three-DH session setup. Anchor Chat selects its full-length MAC configuration, exposed upstream as Olm v2. The vodozemac core has a published independent audit. That audit does not cover Anchor Chat's adapter or the current full application.
@@ -24,7 +26,7 @@ To regenerate the checked-in bindings, use Rust 1.96.1 with the `wasm32-unknown-
 
 ## Contact verification and recovery
 
-Contacts can compare a safety number over a separate channel or upload an image of the peer's QR code. A symmetric SHA-256 fingerprint binds the application scope, both handles, both master keys and both key versions. Explicit confirmation pins the fingerprint in IndexedDB. A subsequent registry key change blocks outgoing encryption to a previously verified contact until the new fingerprint is confirmed. Pins belong to the browser profile.
+Contacts can compare a safety number over a separate channel or upload an image of the peer's QR code. A symmetric SHA-256 fingerprint binds the application scope, both handles, both master keys and both key versions. Explicit confirmation pins the fingerprint in IndexedDB. A subsequent registry key change blocks outgoing encryption and inbound decryption for a previously verified contact until the new fingerprint is confirmed. Pins belong to the browser profile.
 
 An authenticated user can enroll a randomly generated 256-bit recovery code. The code stays in the browser and is displayed for offline storage before activation. The passkey-derived master authorizes the recovery public key on-chain. An enrolled code cannot be overwritten using the ordinary passkey. The recovery signer can authorize a replacement passkey-derived master key once. Rotation increments the master version, clears authorized devices, and consumes the recovery public key. The relayer cannot authorize either action. The registry's original transaction owner is informational and has no independent key-rotation authority.
 

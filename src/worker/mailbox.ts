@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 import { importDeviceSigner, importMaster, verify, verifyCertificate, verifyRevocation } from "../protocol/crypto";
 import { base64, challengeBytes, handleHash, packetBytes, prekeyClaimBytes, scopeFor, utf8 } from "../protocol/encoding";
-import { deviceEntry } from "../protocol/device-list";
+import { isCommittedDevice } from "../protocol/device-list";
 import { readAccount, readIdentity } from "../protocol/registry";
 import {
   AUTH_TTL, MAX_DEVICES, MAX_FRAME_BYTES, QUEUE_TTL, certificate, clientFrame, handle, now, packet,
@@ -111,8 +111,10 @@ export class UserMailboxDO extends DurableObject<Env> {
     const scope = scopeFor(config);
     const target = this.storedDevice(targetDeviceId);
     if (!target) throw new HttpError(404, "The target device is unavailable.");
-    const source = await readAccount(config, sender.handle);
-    if (!source || !source.list.entries.some(entry => entry.certificateHash === deviceEntry(config, sender).certificateHash) ||
+    const sourceRead = readAccount(config, sender.handle);
+    const [source, recipient] = await Promise.all([sourceRead, sender.handle === user ? sourceRead : readAccount(config, user)]);
+    if (!source || !recipient || !isCommittedDevice(config, source.list.entries, sender, now()) ||
+        !isCommittedDevice(config, recipient.list.entries, target, now()) ||
         !await verifyCertificate(scope, sender, await importMaster(source.masterPubKey), sender.handle, source.keyVersion) ||
         !await verify(await importDeviceSigner(sender.signingPubKey), signature,
           prekeyClaimBytes(scope, sender, user, targetDeviceId))) {

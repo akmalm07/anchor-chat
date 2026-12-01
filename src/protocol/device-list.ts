@@ -31,6 +31,12 @@ export const onChainEntries = (entries: DeviceListBody["entries"]) => entries.ma
   id: entry.id as Hex, certificateHash: entry.certificateHash as Hex, expiresAt: BigInt(entry.expiresAt),
 }));
 
+export function isCommittedDevice(config: PublicConfig, entries: Readonly<ReturnType<typeof onChainEntries>>, cert: Certificate, time: number) {
+  const expected = deviceEntry(config, cert);
+  return expected.expiresAt > time && entries.some(entry => entry.id === expected.id &&
+    entry.certificateHash === expected.certificateHash && entry.expiresAt === BigInt(expected.expiresAt));
+}
+
 export function deviceListBytes(config: PublicConfig, body: DeviceListBody) {
   return Uint8Array.from(hexToBytes(encodeAbiParameters([
     { type: "string" }, { type: "uint256" }, { type: "address" }, { type: "bytes32" },
