@@ -139,7 +139,56 @@ async page => {
     await bob.getByRole("button", { name: "Send message" }).click();
     await bob.getByText(/Sending is paused/).waitFor();
     if (outbound.length !== 1) throw new Error("The client sent with an incomplete authorized roster.");
-    return "Passed signup, live and offline Olm delivery, sign-out recovery, fan-out, revocation, and stale relay rejection after reload.";
+    await bob.unroute(directoryUrl);
+    await alice.goto(origin);
+    await waitConnected(alice);
+    await openThread(alice, bobHandle);
+    await alice.getByRole("button", { name: "Verify contact" }).click();
+    const qr = alice.getByRole("img", { name: "Contact verification QR code" });
+    await qr.waitFor();
+    const qrData = (await qr.getAttribute("src")).split(",")[1];
+    await bob.getByRole("button", { name: "Verify contact" }).click();
+    await bob.getByLabel("Contact’s QR image").setInputFiles({
+      name: "contact.png", mimeType: "image/png", buffer: Buffer.from(qrData, "base64"),
+    });
+    await bob.getByText("The QR code matches.", { exact: true }).waitFor();
+    await bob.getByRole("button", { name: "Confirm contact identity" }).click();
+    await bob.getByText("Verified", { exact: true }).waitFor();
+    await bob.getByRole("button", { name: "Close", exact: true }).click();
+
+    await alice.getByRole("button", { name: "Linked devices" }).click();
+    await alice.getByRole("button", { name: "Generate recovery code" }).click();
+    const recovery = await alice.locator(".security-details .security-code").innerText();
+    await alice.getByRole("button", { name: "I saved it. Activate recovery code" }).click();
+    await alice.getByText(/Recovery code activated/).waitFor();
+    await alice.getByRole("button", { name: "Sign out" }).click();
+    await alice.getByRole("heading", { name: "Sign in", exact: true }).waitFor();
+    await alice.getByRole("button", { name: "Recover account" }).click();
+    await alice.getByLabel("Handle", { exact: true }).fill(aliceHandle);
+    await alice.getByLabel("Recovery code", { exact: true }).fill("a".repeat(43));
+    await alice.getByRole("button", { name: "Create replacement passkey" }).click();
+    const badCode = alice.locator(".auth-form .notice");
+    await badCode.waitFor({ timeout: 7000 });
+    if (!/Enter the complete|does not match/.test(await badCode.innerText())) throw new Error(await badCode.innerText());
+    await alice.getByLabel("Recovery code", { exact: true }).fill(recovery);
+    await alice.getByRole("button", { name: "Create replacement passkey" }).click();
+    await waitConnected(alice);
+    await alice.getByText("Conversations will appear here.", { exact: true }).waitFor();
+    await bob.getByRole("textbox", { name: "Message", exact: true }).fill("Identity change must pause this send");
+    await bob.getByRole("button", { name: "Send message" }).click();
+    await bob.getByText(/The contact safety number changed/).waitFor();
+    await startChat(alice, bobHandle);
+    await alice.getByRole("button", { name: "Verify contact" }).click();
+    const freshNumber = await alice.getByLabel("Your safety number").innerText();
+    await bob.getByRole("button", { name: "Verify contact" }).click();
+    await bob.getByText(/This contact’s safety number changed/).waitFor();
+    await bob.getByLabel("Contact’s safety number").fill(freshNumber);
+    await bob.getByRole("button", { name: "Confirm contact identity" }).click();
+    await bob.getByText("Verified", { exact: true }).waitFor();
+    await bob.getByRole("button", { name: "Close", exact: true }).click();
+    await send(bob, "Verified replacement identity");
+    await received(alice, "Verified replacement identity");
+    return "Passed signup, live and offline Olm delivery, revocation, stale relay rejection, QR verification, passkey recovery, and explicit identity re-verification.";
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }

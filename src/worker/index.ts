@@ -3,6 +3,7 @@ import { handle, uuid } from "../protocol/wire";
 import { configuration, errorResponse, HttpError, type Env } from "./environment";
 import { registerLocally, sponsor } from "./sponsorship";
 import { postDeviceList } from "./device-list";
+import { postRecovery } from "./recovery";
 
 export { UserMailboxDO } from "./mailbox";
 
@@ -23,6 +24,10 @@ export default {
       if (url.pathname === "/api/device-list" && request.method === "POST") {
         if (!(await env.SIGNUP_LIMIT.limit({ key: `device-list:${ip}` })).success) throw new HttpError(429, "Too many device updates.");
         return await postDeviceList(request, env, config);
+      }
+      if (url.pathname === "/api/recovery" && request.method === "POST") {
+        if (!(await env.SIGNUP_LIMIT.limit({ key: `recovery:${ip}` })).success) throw new HttpError(429, "Too many recovery requests.");
+        return await postRecovery(request, env, config);
       }
       if (url.pathname === "/api/sponsor" && request.method === "POST") {
         if (!(await env.SIGNUP_LIMIT.limit({ key: ip })).success) throw new HttpError(429, "Too many signup requests.");

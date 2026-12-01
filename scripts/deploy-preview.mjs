@@ -28,6 +28,13 @@ await client.readContract({
   functionName: "getAccount",
   args: [zeroHash],
 });
+await client.readContract({
+  address: registry, abi: parseAbi([
+    "struct Recovery { uint64 revision; bytes publicKey; }",
+    "function getRecovery(bytes32 handleHash) view returns (Recovery)",
+  ]),
+  functionName: "getRecovery", args: [zeroHash],
+});
 
 function run(args) {
   const result = spawnSync(process.execPath, args, {

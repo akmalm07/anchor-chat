@@ -11,9 +11,12 @@ export const registryAbi = parseAbi([
   "struct DeviceList { uint64 version; bytes32 commitment; DeviceEntry[] entries; }",
   "function getIdentity(bytes32 handleHash) view returns (Identity)",
   "function registerMasterKey(bytes32 handleHash, bytes masterPubKey)",
-  "function rotateMasterKey(bytes32 handleHash, bytes newMasterPubKey)",
   "function getAccount(bytes32 handleHash) view returns (Identity, DeviceList)",
   "function commitDevices(bytes32 handleHash, uint32 keyVersion, uint64 version, uint64 deadline, DeviceEntry[] entries, bytes32 r, bytes32 s)",
+  "struct Recovery { uint64 revision; bytes publicKey; }",
+  "function getRecovery(bytes32 handleHash) view returns (Recovery)",
+  "function setRecoveryKey(bytes32 handleHash, uint32 keyVersion, uint64 revision, uint64 deadline, bytes newKey, bytes32 r, bytes32 s)",
+  "function rotateWithRecovery(bytes32 handleHash, uint32 keyVersion, uint64 revision, uint64 deadline, bytes newMasterPubKey, bytes32 r, bytes32 s)",
 ]);
 
 export const masterKeyFormat = /^0x04[0-9a-f]{128}$/i;
@@ -45,4 +48,10 @@ export async function readAccount(config: PublicConfig, user: string) {
   });
   const checked = checkedIdentity(identity);
   return checked && { ...checked, list };
+}
+
+export function readRecovery(config: PublicConfig, user: string) {
+  return registryClient(config).readContract({
+    address: config.registry as Address, abi: registryAbi, functionName: "getRecovery", args: [handleHash(user)],
+  });
 }

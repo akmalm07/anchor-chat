@@ -6,7 +6,8 @@ import type { Device } from "@/protocol/crypto";
 import { scopeFor, utf8 } from "@/protocol/encoding";
 import { MAX_TEXT_BYTES, normalizeHandle, now, type Certificate, type PublicConfig } from "@/protocol/wire";
 import { getConfig } from "@/client/api";
-import { listDevices, removeOwnDevice, revokeLinkedDevice, signIn, signUp } from "@/client/identity";
+import { enrollRecovery, listDevices, newRecoveryCode, recoverIdentity, removeOwnDevice, revokeLinkedDevice, signIn, signUp } from "@/client/identity";
+import { confirmContact, contactVerification } from "@/client/contacts";
 import { ChatSession, type Connection } from "@/client/session";
 import { clearDevice, getLocalIdentity, readMessages, type Message } from "@/client/storage";
 
@@ -44,7 +45,7 @@ function SiteHeader({ config, connection }: { config: PublicConfig | null; conne
   </header>;
 }
 
-type AuthMode = "signin" | "signup" | "devices";
+type AuthMode = "signin" | "signup" | "devices" | "recover";
 
 function Welcome({ config, initialError, loadError, loading, onDevice, onReload }: {
   config: PublicConfig | null;
@@ -56,12 +57,14 @@ function Welcome({ config, initialError, loadError, loading, onDevice, onReload 
 }) {
   const [mode, setMode] = useState<AuthMode>("signin");
   const [user, setUser] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
   const [managed, setManaged] = useState<string>();
   const [pending, setPending] = useState(false);
   const [registering, setRegistering] = useState(false);
   const [error, setError] = useState("");
-  const title = mode === "signup" ? "Create your account" : mode === "devices" ? "Manage devices" : "Sign in";
-  const switchMode = (value: AuthMode) => { setMode(value); setError(""); setManaged(undefined); };
+  const title = mode === "signup" ? "Create your account" : mode === "devices" ? "Manage devices" :
+    mode === "recover" ? "Recover account" : "Sign in";
+  const switchMode = (value: AuthMode) => { setMode(value); setError(""); setManaged(undefined); setRecoveryCode(""); };
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,7 +77,9 @@ function Welcome({ config, initialError, loadError, loading, onDevice, onReload 
         await listDevices(config, handle, true);
         setManaged(handle);
       } else {
-        const device = await (mode === "signup" ? signUp(config, handle, () => setRegistering(true)) : signIn(config, handle));
+        const device = await (mode === "signup" ? signUp(config, handle, () => setRegistering(true)) :
+          mode === "recover" ? recoverIdentity(config, handle, recoveryCode) : signIn(config, handle));
+        setRecoveryCode("");
         onDevice(device);
       }
     } catch (cause) {
@@ -103,17 +108,27 @@ function Welcome({ config, initialError, loadError, loading, onDevice, onReload 
           <div className="auth-form">
             <span className="action-symbol"><KeyRound size={22} aria-hidden="true" /></span>
             <h1>{title}</h1>
-            <p>{mode === "signup" ? "Choose the handle people will use to find you." : mode === "devices" ? "Verify your passkey to remove a linked device." : "Enter your handle and unlock your account with a passkey."}</p>
+            <p>{mode === "signup" ? "Choose the handle people will use to find you." : mode === "devices" ?
+              "Verify your passkey to remove a linked device." : mode === "recover" ?
+              "Use your saved recovery code to create a replacement passkey. This revokes all previous devices." :
+              "Enter your handle and unlock your account with a passkey."}</p>
             <form onSubmit={submit}>
               <label htmlFor="auth-handle">Handle</label>
               <div className="handle-input"><span aria-hidden="true">@</span><input id="auth-handle" value={user}
                 onChange={event => setUser(event.target.value)} autoComplete="username" autoCapitalize="none"
                 spellCheck={false} placeholder="yourhandle" maxLength={25} required disabled={pending} /></div>
+              {mode === "recover" && <>
+                <label htmlFor="recovery-code">Recovery code</label>
+                <div className="handle-input"><input id="recovery-code" type="password" value={recoveryCode}
+                  onChange={event => setRecoveryCode(event.target.value)} autoComplete="off" spellCheck={false}
+                  maxLength={60} required disabled={pending} /></div>
+              </>}
               {(error || initialError || loadError) && <p className="notice error" role="alert">{error || initialError || loadError}</p>}
               {loadError ? <button className="button primary" type="button" onClick={onReload}>Retry connection <ArrowRight size={18} /></button> :
                 <button className="button primary" disabled={pending || loading} type="submit">
                   {registering ? "Registering identity…" : pending ? "Waiting for passkey…" : loading ? "Connecting…" :
-                    mode === "signup" ? "Create passkey" : mode === "devices" ? "Unlock devices" : "Continue with passkey"}
+                    mode === "signup" ? "Create passkey" : mode === "devices" ? "Unlock devices" :
+                      mode === "recover" ? "Create replacement passkey" : "Continue with passkey"}
                   <ArrowRight size={18} aria-hidden="true" />
                 </button>}
             </form>
@@ -123,6 +138,7 @@ function Welcome({ config, initialError, loadError, loading, onDevice, onReload 
                 {mode === "signin" ? "Create an account" : "Back to sign in"}
               </button>
               {mode === "signin" && <button type="button" onClick={() => switchMode("devices")} disabled={pending}>Manage devices</button>}
+              {mode === "signin" && <button type="button" onClick={() => switchMode("recover")} disabled={pending}>Recover account</button>}
             </div>
           </div>}
       </section>
@@ -137,6 +153,8 @@ function DevicePanel({ config, user, activeDevice, onClose }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [recoveryStatus, setRecoveryStatus] = useState("");
   useEffect(() => {
     let mounted = true;
     listDevices(config, user).then(data => { if (mounted) setDevices(data); })
@@ -151,6 +169,23 @@ function DevicePanel({ config, user, activeDevice, onClose }: {
       await revokeLinkedDevice(config, user, id);
       setDevices(current => current?.filter(cert => cert.deviceId !== id));
       setRefresh(value => value + 1);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function configureRecovery() {
+    setBusy("recovery");
+    setError("");
+    try {
+      if (!recoveryCode) setRecoveryCode(await newRecoveryCode(config, user));
+      else {
+        await enrollRecovery(config, user, recoveryCode);
+        setRecoveryCode("");
+        setRecoveryStatus("Recovery code activated. Keep your saved copy private.");
+      }
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -182,16 +217,117 @@ function DevicePanel({ config, user, activeDevice, onClose }: {
         </li>;
       })}
     </ul>
+    <div className="security-details">
+      <h2>Account recovery</h2>
+      <p className="muted">Save a recovery code for use if you lose access to your synced passkey.</p>
+      {recoveryCode && <><p>Save this code offline before activating it. It can replace your passkey once.</p>
+        <code className="security-code">{recoveryCode}</code></>}
+      {recoveryStatus && <p role="status">{recoveryStatus}</p>}
+      {!recoveryStatus && <button type="button" className="button secondary" disabled={!!busy} onClick={() => void configureRecovery()}>
+        {busy === "recovery" ? "Working…" : recoveryCode ? "I saved it. Activate recovery code" : "Generate recovery code"}
+      </button>}
+    </div>
   </section>;
 }
 
-function Conversation({ user, peer, messages, connection, onBack, onSend }: {
-  user: string; peer: string; messages: Message[]; connection: Connection; onBack: () => void;
+function ContactVerification({ config, user, peer, onClose }: {
+  config: PublicConfig; user: string; peer: string; onClose: () => void;
+}) {
+  const [identity, setIdentity] = useState<Awaited<ReturnType<typeof contactVerification>>>();
+  const [image, setImage] = useState("");
+  const [entered, setEntered] = useState("");
+  const [matches, setMatches] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void contactVerification(config, user, peer).then(async result => {
+      const qr = await import("qrcode");
+      const png = await qr.toDataURL(result.qr, { width: 200, margin: 3 });
+      if (active) { setIdentity(result); setImage(png); }
+    }).catch(cause => { if (active) setError(errorText(cause)); });
+    return () => { active = false; };
+  }, [config, user, peer]);
+
+  async function readImage(file: File) {
+    setPending(true);
+    setMatches(false);
+    setError("");
+    try {
+      if (!identity || !["image/png", "image/jpeg"].includes(file.type) || file.size > 4_000_000) {
+        throw new Error("Choose a PNG or JPEG under 4 MB.");
+      }
+      const source = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Could not read that image."));
+        reader.readAsDataURL(file);
+      });
+      const preview = new Image();
+      preview.src = source;
+      await preview.decode();
+      if (preview.naturalWidth * preview.naturalHeight > 8_000_000) throw new Error("Choose a smaller image.");
+      const { BrowserQRCodeReader } = await import("@zxing/browser");
+      const recovered = await new BrowserQRCodeReader().decodeFromImageElement(preview);
+      if (recovered.getText() !== identity.qr) throw new Error("That QR code does not match this contact.");
+      setMatches(true);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function confirm() {
+    if (!identity || (!matches && entered.replace(/\s/g, "") !== identity.safetyNumber.replace(/\s/g, ""))) return;
+    setPending(true);
+    setError("");
+    try {
+      await confirmContact(config, user, peer, identity.fingerprint);
+      setIdentity({ ...identity, status: "verified" });
+      setEntered("");
+      setMatches(false);
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <section className="security-details verification" aria-label="Contact verification">
+    <div><h2>Verify @{peer}</h2><button type="button" className="button text-button" onClick={onClose}>Close</button></div>
+    {identity?.status === "changed" && <p role="alert" className="notice error">This contact’s safety number changed. Confirm it before sending.</p>}
+    {identity?.status === "verified" && <p role="status">Verified</p>}
+    {error && <p role="alert" className="notice error">{error}</p>}
+    {!identity && !error && <p role="status">Reading registry identities…</p>}
+    {identity && <>
+      <p className="muted">Compare this number with your contact over a separate channel, or upload the QR code they show you.</p>
+      <code className="security-code" aria-label="Your safety number">{identity.safetyNumber}</code>
+      {image && <img src={image} alt="Contact verification QR code" width={152} height={152} />}
+      {identity.status !== "verified" && <>
+        <label htmlFor="peer-safety-number">Contact’s safety number</label>
+        <div className="handle-input"><input id="peer-safety-number" inputMode="numeric" autoComplete="off" value={entered}
+          onChange={event => setEntered(event.target.value)} maxLength={96} disabled={pending} /></div>
+        <label htmlFor="peer-qr">Contact’s QR image</label>
+        <input id="peer-qr" type="file" accept="image/png,image/jpeg" disabled={pending}
+          onChange={event => { const file = event.target.files?.[0]; if (file) void readImage(file); }} />
+        {matches && <p role="status">The QR code matches.</p>}
+        <button type="button" className="button secondary" disabled={pending || (!matches &&
+          entered.replace(/\s/g, "") !== identity.safetyNumber.replace(/\s/g, ""))}
+          onClick={() => void confirm()}>Confirm contact identity</button>
+      </>}
+    </>}
+  </section>;
+}
+
+function Conversation({ config, user, peer, messages, connection, onBack, onSend }: {
+  config: PublicConfig; user: string; peer: string; messages: Message[]; connection: Connection; onBack: () => void;
   onSend: (text: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [verifyOpen, setVerifyOpen] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const size = utf8(draft).length;
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [messages.length]);
@@ -217,7 +353,10 @@ function Conversation({ user, peer, messages, connection, onBack, onSend }: {
       <button type="button" className="button icon-button mobile-back" aria-label="Back to conversations" onClick={onBack}><ArrowLeft size={21} /></button>
       <Avatar user={peer} />
       <div><h1>@{peer}</h1><span><LockKeyhole size={13} aria-hidden="true" /> End-to-end encrypted</span></div>
+      <button type="button" className="button secondary compact verify-contact" aria-expanded={verifyOpen}
+        onClick={() => setVerifyOpen(value => !value)}>Verify contact</button>
     </header>
+    {verifyOpen && <ContactVerification config={config} user={user} peer={peer} onClose={() => setVerifyOpen(false)} />}
     <div className="transcript" role="log" aria-label={`Conversation with @${peer}`}>
       {messages.length === 0 && <div className="transcript-empty"><LockKeyhole size={20} aria-hidden="true" /><p>Messages you exchange with @{peer} will appear here.</p></div>}
       {messages.map((item, index) => {
@@ -354,7 +493,7 @@ function Workspace({ config, device, onSignOut }: {
       </aside>
       <section className="chat-pane" aria-label="Messages">
         {view === "devices" ? <DevicePanel config={config} user={user} activeDevice={device.cert.deviceId} onClose={() => setView(peer ? "chat" : "list")} /> :
-          view === "chat" && peer ? <Conversation key={peer} user={user} peer={peer} messages={conversation} connection={connection}
+          view === "chat" && peer ? <Conversation key={peer} config={config} user={user} peer={peer} messages={conversation} connection={connection}
             onBack={() => { setPeer(undefined); setView("list"); }} onSend={text => session.current!.send(peer, text)} /> :
             <div className="workspace-empty">
               <span className="empty-symbol"><MessageSquare size={28} aria-hidden="true" /></span>

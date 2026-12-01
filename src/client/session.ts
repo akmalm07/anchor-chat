@@ -7,6 +7,7 @@ import {
 import { verifiedDirectory } from "./api";
 import { saveMessage, type Message } from "./storage";
 import { encryptForDevice, receiveOlm } from "./olm";
+import { assertContactUnchanged } from "./contacts";
 
 export type Connection = "connecting" | "online" | "offline" | "removed";
 
@@ -195,8 +196,10 @@ export class ChatSession {
     const own = this.device.cert;
     if (user === own.handle) throw new Error("Choose another handle to start a conversation.");
     const [recipient, account] = await Promise.all([this.lookup(user, true), this.lookup(own.handle, true)]);
-    if (!recipient?.devices.length) throw new Error("The recipient has no verified active devices.");
+    if (!recipient) throw new Error("The recipient identity is unavailable.");
     if (!account?.devices.some(cert => cert.deviceId === own.deviceId)) throw new Error("This device is no longer active.");
+    await assertContactUnchanged(this.config, own.handle, user, account.identity, recipient.identity);
+    if (!recipient.devices.length) throw new Error("The recipient has no verified active devices.");
 
     if (!this.recent || this.recent.user !== user || this.recent.text !== text || this.recent.time < now() - 240) {
       this.recent = { user, text, id: crypto.randomUUID(), time: now() };

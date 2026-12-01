@@ -47,7 +47,7 @@ async function waitForChain(client, child) {
 
 async function deployRegistry(client) {
   const existing = await readFile(registryFile, "utf8").then(JSON.parse).catch(() => null);
-  if (existing?.revision === 3 && existing.address && await client.getBytecode({ address: existing.address })) return existing.address;
+  if (existing?.revision === 4 && existing.address && await client.getBytecode({ address: existing.address })) return existing.address;
   const forge = await foundryBinary("forge");
   await launch(forge, ["build", "--root", "contracts"]).done;
   const artifact = JSON.parse(await readFile("contracts/out/IdentityRegistry.sol/IdentityRegistry.json", "utf8"));
@@ -56,7 +56,7 @@ async function deployRegistry(client) {
   const hash = await wallet.deployContract({ account, abi: artifact.abi, bytecode: artifact.bytecode.object });
   const receipt = await client.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success" || !receipt.contractAddress) throw new Error("Could not deploy the local identity registry.");
-  await writeFile(registryFile, JSON.stringify({ revision: 3, address: receipt.contractAddress }));
+  await writeFile(registryFile, JSON.stringify({ revision: 4, address: receipt.contractAddress }));
   return receipt.contractAddress;
 }
 

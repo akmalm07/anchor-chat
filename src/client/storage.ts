@@ -16,12 +16,13 @@ interface ChatDB extends DBSchema {
   identity: { key: "active"; value: LocalIdentity };
   messages: { key: string; value: StoredMessage };
   ratchets: { key: string; value: StoredMessage };
+  contacts: { key: string; value: string };
   deviceTrust: { key: string; value: {
     keyVersion: number; version: bigint; commitment: string; revoked: { id: string; expires: number }[];
   } };
 }
 
-const database = () => openDB<ChatDB>("anchor-chat-v1", 3, {
+const database = () => openDB<ChatDB>("anchor-chat-v1", 4, {
   upgrade(db, previous) {
     if (previous < 1) {
       db.createObjectStore("identity");
@@ -29,8 +30,19 @@ const database = () => openDB<ChatDB>("anchor-chat-v1", 3, {
     }
     if (previous < 2) db.createObjectStore("deviceTrust");
     if (previous < 3) db.createObjectStore("ratchets");
+    if (previous < 4) db.createObjectStore("contacts");
   },
 });
+
+export async function readContactPin(key: string) {
+  const db = await database();
+  try { return await db.get("contacts", key); } finally { db.close(); }
+}
+
+export async function saveContactPin(key: string, fingerprint: string) {
+  const db = await database();
+  try { await db.put("contacts", fingerprint, key); } finally { db.close(); }
+}
 
 export function advanceDeviceTrust(
   previous: ChatDB["deviceTrust"]["value"] | undefined,

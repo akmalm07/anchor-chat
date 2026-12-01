@@ -162,6 +162,13 @@ svg { flex: none; vertical-align: middle; }
 .device-details > span { color: var(--muted); font-size: 0.75rem; }
 .device-details code { font-size: 0.75rem; color: var(--text); }
 .inactive-notice { margin: 0.7rem 1rem; }
+.security-details { display: grid; gap: 0.65rem; justify-items: start; margin-top: 1.25rem; }
+.security-details h2 { font-size: 1rem; }
+.security-code { overflow-wrap: anywhere; max-width: 100%; }
+.verify-contact { margin-left: auto; }
+.verification { margin: 0; overflow: auto; max-height: 55%; flex: none; border-bottom: 1px solid var(--line); padding: 0.8rem 1rem; }
+.verification > div:first-child { width: 100%; display: flex; gap: 0.7rem; align-items: center; justify-content: space-between; }
+.verification input[type="file"] { max-width: 100%; }
 
 @media (max-width: 50rem) {
   .welcome { width: calc(100% - 3rem); }

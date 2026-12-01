@@ -7,6 +7,7 @@ import { readAccount, readIdentity, registryAbi, registryClient } from "@/protoc
 import { committedDevices, type DeviceListBody } from "@/protocol/device-list";
 import { b64, CERT_TTL, directory, now, publicConfig, type Certificate, type PublicConfig, type Revocation } from "@/protocol/wire";
 import { recordDeviceTrust } from "./storage";
+import type { RecoveryUpdate } from "@/protocol/recovery";
 
 async function request(path: string, body?: unknown): Promise<unknown> {
   const response = await fetch(path, {
@@ -43,6 +44,10 @@ export function publishRevocation(command: Revocation) {
 
 export function submitDeviceList(body: DeviceListBody, signature: string) {
   return request("/api/device-list", { ...body, signature });
+}
+
+export function submitRecovery(body: RecoveryUpdate, signature: string) {
+  return request("/api/recovery", { ...body, signature });
 }
 
 export async function claimPrekey(config: PublicConfig, sender: Device, target: Certificate) {

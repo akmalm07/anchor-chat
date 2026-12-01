@@ -20,6 +20,14 @@ Tests demonstrate decryption of out-of-order messages, independent device sessio
 
 To regenerate the checked-in bindings, use Rust 1.96.1 with the `wasm32-unknown-unknown` target and wasm-bindgen CLI 0.2.130, then run `node scripts/build-olm.mjs`.
 
-## Identity and deployment
+## Contact verification and recovery
 
-Frontend assets and registry configuration are served separately from the relay. The current recovery flow requires the original synced passkey. Contact safety numbers, replacement-passkey recovery, mandatory sponsorship policy, and production release controls are pending.
+Contacts can compare a safety number over a separate channel or upload an image of the peer's QR code. A symmetric SHA-256 fingerprint binds the application scope, both handles, both master keys and both key versions. Explicit confirmation pins the fingerprint in IndexedDB. A subsequent registry key change blocks outgoing encryption to a previously verified contact until the new fingerprint is confirmed. Pins belong to the browser profile.
+
+An authenticated user can enroll a randomly generated 256-bit recovery code. The code stays in the browser and is displayed for offline storage before activation. The passkey-derived master authorizes the recovery public key on-chain. An enrolled code cannot be overwritten using the ordinary passkey. The recovery signer can authorize a replacement passkey-derived master key once. Rotation increments the master version, clears authorized devices, and consumes the recovery public key. The relayer cannot authorize either action. The registry's original transaction owner is informational and has no independent key-rotation authority.
+
+Recovery starts fresh local history. A person with the enrolled code can take over the account. Losing both the synced passkey and the recovery code ends recovery. After rotation, generate a new code and confirm the changed identity with contacts.
+
+## Deployment
+
+Frontend assets and registry configuration are served separately from the relay. Mandatory sponsorship policy and production release controls are pending.

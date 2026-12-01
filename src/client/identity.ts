@@ -1,13 +1,22 @@
 import { p256 } from "@noble/curves/nist.js";
 import { issueDevice, sign, signRevocation, type Device, type MasterIdentity } from "@/protocol/crypto";
-import { scopeFor, unbase64 } from "@/protocol/encoding";
-import { readAccount, readIdentity } from "@/protocol/registry";
+import { base64, scopeFor, unbase64 } from "@/protocol/encoding";
+import { readAccount, readIdentity, readRecovery } from "@/protocol/registry";
+import { recoveryBytes, type RecoveryUpdate } from "@/protocol/recovery";
 import { deviceEntry, deviceIdBytes, deviceListBytes, type DeviceListBody } from "@/protocol/device-list";
 import { now, type Certificate, type PublicConfig } from "@/protocol/wire";
-import { publishDevice, publishRevocation, registerIdentity, submitDeviceList, verifiedDirectory } from "./api";
+import { publishDevice, publishRevocation, registerIdentity, submitDeviceList, submitRecovery, verifiedDirectory } from "./api";
 import { createPasskey, deriveMaster, readPasskeySeed } from "./passkeys";
 import { activateDevice } from "./storage";
 import { enrollOlm } from "./olm";
+
+async function signRegistry(master: MasterIdentity, bytes: Uint8Array<ArrayBuffer>) {
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const signature = await sign(master.privateKey, bytes);
+    if (!p256.Signature.fromBytes(unbase64(signature)).hasHighS()) return signature;
+  }
+  throw new Error("The registry update could not be signed.");
+}
 
 async function updateDeviceList(config: PublicConfig, user: string, master: MasterIdentity, add?: Certificate, remove?: string) {
   const account = await readAccount(config, user);
@@ -23,20 +32,14 @@ async function updateDeviceList(config: PublicConfig, user: string, master: Mast
     handle: user, keyVersion: account.keyVersion, version: (account.list.version + 1n).toString(), deadline: time + 180, entries,
   };
   const bytes = deviceListBytes(config, body);
-  for (let attempt = 0; attempt < 32; attempt++) {
-    const signature = await sign(master.privateKey, bytes);
-    if (p256.Signature.fromBytes(unbase64(signature)).hasHighS()) continue;
-    await submitDeviceList(body, signature);
-    const confirmed = await readAccount(config, user);
-    const expected = add && deviceEntry(config, add);
-    if (!confirmed || confirmed.masterPubKey !== master.publicKey || confirmed.list.version < BigInt(body.version) ||
-      (expected && !confirmed.list.entries.some(entry => entry.certificateHash === expected.certificateHash)) ||
-      (remove && confirmed.list.entries.some(entry => entry.id === deviceIdBytes(remove)))) {
-      throw new Error("The device update could not be confirmed on the registry.");
-    }
-    return;
+  await submitDeviceList(body, await signRegistry(master, bytes));
+  const confirmed = await readAccount(config, user);
+  const expected = add && deviceEntry(config, add);
+  if (!confirmed || confirmed.masterPubKey !== master.publicKey || confirmed.list.version < BigInt(body.version) ||
+    (expected && !confirmed.list.entries.some(entry => entry.certificateHash === expected.certificateHash)) ||
+    (remove && confirmed.list.entries.some(entry => entry.id === deviceIdBytes(remove)))) {
+    throw new Error("The device update could not be confirmed on the registry.");
   }
-  throw new Error("The device update could not be signed.");
 }
 
 export async function signUp(config: PublicConfig, user: string, onRegistration: () => void): Promise<Device> {
@@ -67,12 +70,61 @@ async function unlock(config: PublicConfig, user: string) {
 
 export async function signIn(config: PublicConfig, user: string): Promise<Device> {
   const { master, scope, keyVersion } = await unlock(config, user);
+  return authorizeDevice(config, user, scope, keyVersion, master);
+}
+
+async function authorizeDevice(config: PublicConfig, user: string, scope: string, keyVersion: number, master: MasterIdentity) {
   const olm = await enrollOlm();
   const device = await issueDevice(scope, user, keyVersion, master, olm);
   await publishDevice(device.cert);
   await updateDeviceList(config, user, master, device.cert);
   await activateDevice(scopeFor(config), device, olm.account);
   return device;
+}
+
+export async function newRecoveryCode(config: PublicConfig, user: string) {
+  if ((await readRecovery(config, user)).publicKey !== "0x") throw new Error("A recovery code is already configured.");
+  return base64(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+const recoveryMaster = async (config: PublicConfig, code: string) => deriveMaster(unbase64(code.trim()), `${scopeFor(config)}/recovery`);
+
+export async function enrollRecovery(config: PublicConfig, user: string, code: string) {
+  const backup = await readRecovery(config, user);
+  if (backup.publicKey !== "0x") throw new Error("A recovery code is already configured.");
+  const { master, keyVersion } = await unlock(config, user);
+  const recovery = await recoveryMaster(config, code);
+  const update: RecoveryUpdate = {
+    action: "set-recovery", handle: user, keyVersion, revision: (backup.revision + 1n).toString(),
+    deadline: now() + 180, key: recovery.publicKey,
+  };
+  await submitRecovery(update, await signRegistry(master, recoveryBytes(config, update)));
+  const current = await readRecovery(config, user);
+  if (current.revision !== BigInt(update.revision) || current.publicKey !== recovery.publicKey) {
+    throw new Error("The registry did not confirm this recovery code.");
+  }
+}
+
+export async function recoverIdentity(config: PublicConfig, user: string, code: string) {
+  const [identity, backup] = await Promise.all([readIdentity(config, user), readRecovery(config, user)]);
+  if (!identity || backup.publicKey === "0x") throw new Error("This handle has no enrolled recovery code.");
+  const recovery = await recoveryMaster(config, code).catch(() => { throw new Error("Enter the complete recovery code."); });
+  if (backup.publicKey !== recovery.publicKey) throw new Error("The recovery code does not match this handle.");
+  const scope = scopeFor(config);
+  const { seed, owner } = await createPasskey(user);
+  const expected = await deriveMaster(seed, scope);
+  const master = await deriveMaster(await readPasskeySeed(user, unbase64(owner.id).buffer), scope);
+  if (master.publicKey !== expected.publicKey) throw new Error("The new passkey did not reproduce its identity.");
+  const update: RecoveryUpdate = {
+    action: "rotate-with-recovery", handle: user, keyVersion: identity.keyVersion, revision: backup.revision.toString(),
+    deadline: now() + 180, key: master.publicKey,
+  };
+  await submitRecovery(update, await signRegistry(recovery, recoveryBytes(config, update)));
+  const rotated = await readIdentity(config, user);
+  if (rotated?.masterPubKey !== master.publicKey || rotated.keyVersion !== identity.keyVersion + 1) {
+    throw new Error("The registry did not confirm the new identity.");
+  }
+  return authorizeDevice(config, user, scope, rotated.keyVersion, master);
 }
 
 export async function listDevices(config: PublicConfig, user: string, confirmPasskey = false) {
