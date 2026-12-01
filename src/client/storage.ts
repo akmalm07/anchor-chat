@@ -15,14 +15,50 @@ type StoredMessage = { id: string; iv: string; sealed: string };
 interface ChatDB extends DBSchema {
   identity: { key: "active"; value: LocalIdentity };
   messages: { key: string; value: StoredMessage };
+  deviceTrust: { key: string; value: {
+    keyVersion: number; version: bigint; commitment: string; revoked: { id: string; expires: number }[];
+  } };
 }
 
-const database = () => openDB<ChatDB>("anchor-chat-v1", 1, {
-  upgrade(db) {
-    db.createObjectStore("identity");
-    db.createObjectStore("messages", { keyPath: "id" });
+const database = () => openDB<ChatDB>("anchor-chat-v1", 2, {
+  upgrade(db, previous) {
+    if (previous < 1) {
+      db.createObjectStore("identity");
+      db.createObjectStore("messages", { keyPath: "id" });
+    }
+    db.createObjectStore("deviceTrust");
   },
 });
+
+export function advanceDeviceTrust(
+  previous: ChatDB["deviceTrust"]["value"] | undefined,
+  next: ChatDB["deviceTrust"]["value"],
+  time: number,
+) {
+  if (previous && (next.keyVersion < previous.keyVersion || (next.keyVersion === previous.keyVersion &&
+    (next.version < previous.version || (next.version === previous.version && next.commitment !== previous.commitment))))) {
+    throw new Error("The registry returned an older or conflicting device list. Sending is paused.");
+  }
+  const retained = previous?.keyVersion === next.keyVersion ? previous.revoked : [];
+  const revoked = new Map<string, number>();
+  for (const item of [...retained, ...next.revoked]) {
+    if (item.expires > time) revoked.set(item.id, Math.max(revoked.get(item.id) ?? 0, item.expires));
+  }
+  return { ...next, revoked: [...revoked].map(([id, expires]) => ({ id, expires })) };
+}
+
+export async function recordDeviceTrust(key: string, next: ChatDB["deviceTrust"]["value"], time: number) {
+  const db = await database();
+  try {
+    const tx = db.transaction("deviceTrust", "readwrite");
+    const saved = advanceDeviceTrust(await tx.store.get(key), next, time);
+    await tx.store.put(saved, key);
+    await tx.done;
+    return new Set(saved.revoked.map(item => item.id));
+  } finally {
+    db.close();
+  }
+}
 
 export async function getLocalIdentity() {
   const db = await database();

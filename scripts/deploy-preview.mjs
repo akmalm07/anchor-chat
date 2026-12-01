@@ -21,9 +21,11 @@ await client.readContract({
   address: registry,
   abi: parseAbi([
     "struct Identity { address owner; bytes masterPubKey; uint64 updatedAt; uint32 keyVersion; }",
-    "function getIdentity(bytes32 handleHash) view returns (Identity)",
+    "struct DeviceEntry { bytes16 id; bytes32 certificateHash; uint64 expiresAt; }",
+    "struct DeviceList { uint64 version; bytes32 commitment; DeviceEntry[] entries; }",
+    "function getAccount(bytes32 handleHash) view returns (Identity, DeviceList)",
   ]),
-  functionName: "getIdentity",
+  functionName: "getAccount",
   args: [zeroHash],
 });
 

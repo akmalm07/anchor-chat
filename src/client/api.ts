@@ -3,8 +3,10 @@ import { createBundlerClient, toCoinbaseSmartAccount, toWebAuthnAccount } from "
 import { encodeFunctionData, http, type Address, type Hex } from "viem";
 import { importMaster, verifyCertificate, verifyRevocation } from "@/protocol/crypto";
 import { handleHash, scopeFor } from "@/protocol/encoding";
-import { readIdentity, registryAbi, registryClient } from "@/protocol/registry";
-import { directory, publicConfig, type Certificate, type PublicConfig, type Revocation } from "@/protocol/wire";
+import { readAccount, readIdentity, registryAbi, registryClient } from "@/protocol/registry";
+import { committedDevices, type DeviceListBody } from "@/protocol/device-list";
+import { CERT_TTL, directory, now, publicConfig, type Certificate, type PublicConfig, type Revocation } from "@/protocol/wire";
+import { recordDeviceTrust } from "./storage";
 
 async function request(path: string, body?: unknown): Promise<unknown> {
   const response = await fetch(path, {
@@ -39,9 +41,13 @@ export function publishRevocation(command: Revocation) {
   return request(`/api/users/${command.handle}/revoke`, command);
 }
 
+export function submitDeviceList(body: DeviceListBody, signature: string) {
+  return request("/api/device-list", { ...body, signature });
+}
+
 export async function verifiedDirectory(config: PublicConfig, user: string) {
   const [identity, result] = await Promise.all([
-    readIdentity(config, user), request(`/api/users/${user}/devices`),
+    readAccount(config, user), request(`/api/users/${user}/devices`),
   ]);
   if (!identity) return null;
   const response = directory.parse(result);
@@ -50,10 +56,15 @@ export async function verifiedDirectory(config: PublicConfig, user: string) {
   const revocations = (await Promise.all(response.revocations.map(async command =>
     await verifyRevocation(scope, command, master, user, identity.keyVersion) ? command : null,
   ))).filter(command => command !== null);
-  const revoked = new Set(revocations.map(command => command.deviceId));
-  const devices = (await Promise.all(response.devices.map(async cert =>
-    !revoked.has(cert.deviceId) && await verifyCertificate(scope, cert, master, user, identity.keyVersion) ? cert : null,
+  const time = now();
+  const revoked = await recordDeviceTrust(`${scope}:${user}`, {
+    keyVersion: identity.keyVersion, version: identity.list.version, commitment: identity.list.commitment,
+    revoked: revocations.map(command => ({ id: command.deviceId, expires: command.issuedAt + CERT_TTL + 60 })),
+  }, time);
+  const verified = (await Promise.all(response.devices.map(async cert =>
+    await verifyCertificate(scope, cert, master, user, identity.keyVersion) ? cert : null,
   ))).filter(cert => cert !== null);
+  const devices = committedDevices(config, identity.list.entries, verified, time).filter(cert => !revoked.has(cert.deviceId));
   return { identity, master, devices, revoked };
 }
 

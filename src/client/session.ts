@@ -1,5 +1,6 @@
 import { decryptMessage, encryptMessage, sign, verifyCertificate, type Device } from "@/protocol/crypto";
 import { challengeBytes, scopeFor } from "@/protocol/encoding";
+import { readAccount } from "@/protocol/registry";
 import {
   MAX_FRAME_BYTES, QUEUE_TTL, now, serverFrame, type ClientFrame, type Packet, type PublicConfig, type ServerFrame,
 } from "@/protocol/wire";
@@ -210,6 +211,15 @@ export class ChatSession {
     const envelopes = await Promise.all(targets.map(target => encryptMessage(this.scope, {
       ...header, targetHandle: target.handle, targetDeviceId: target.deviceId,
     }, this.device, target, text)));
+    const [currentRecipient, currentAccount] = await Promise.all([
+      readAccount(this.config, user), readAccount(this.config, own.handle),
+    ]);
+    if (currentRecipient?.keyVersion !== recipient.identity.keyVersion ||
+      currentRecipient.list.commitment !== recipient.identity.list.commitment ||
+      currentAccount?.keyVersion !== account.identity.keyVersion ||
+      currentAccount.list.commitment !== account.identity.list.commitment) {
+      throw new Error("Device authorization changed while preparing the message. Try sending again.");
+    }
     await this.waitForAcceptance(header.messageId, { type: "MSG_SEND", ...header, envelopes });
     const message = this.toMessage(header, text);
     await saveMessage(this.device, message);

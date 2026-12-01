@@ -2,6 +2,7 @@ import { handleHash } from "../protocol/encoding";
 import { handle, uuid } from "../protocol/wire";
 import { configuration, errorResponse, HttpError, type Env } from "./environment";
 import { registerLocally, sponsor } from "./sponsorship";
+import { postDeviceList } from "./device-list";
 
 export { UserMailboxDO } from "./mailbox";
 
@@ -19,6 +20,10 @@ export default {
         throw new HttpError(403, "Expected an Anchor Chat browser request.");
       }
       const ip = request.headers.get("CF-Connecting-IP") ?? "local";
+      if (url.pathname === "/api/device-list" && request.method === "POST") {
+        if (!(await env.SIGNUP_LIMIT.limit({ key: `device-list:${ip}` })).success) throw new HttpError(429, "Too many device updates.");
+        return await postDeviceList(request, env, config);
+      }
       if (url.pathname === "/api/sponsor" && request.method === "POST") {
         if (!(await env.SIGNUP_LIMIT.limit({ key: ip })).success) throw new HttpError(429, "Too many signup requests.");
         return await sponsor(request, env, config);

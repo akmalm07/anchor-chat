@@ -12,6 +12,7 @@ export type Env = RegistryEnv & {
   SIGNUP_LIMIT: RateLimit;
   PIMLICO_API_KEY?: string;
   PIMLICO_POLICY_ID?: string;
+  DEVICE_LIST_RELAYER_KEY?: string;
 };
 
 export function configuration(env: RegistryEnv): PublicConfig {

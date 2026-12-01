@@ -6,7 +6,7 @@ import type { Device } from "@/protocol/crypto";
 import { scopeFor, utf8 } from "@/protocol/encoding";
 import { MAX_TEXT_BYTES, normalizeHandle, now, type Certificate, type PublicConfig } from "@/protocol/wire";
 import { getConfig } from "@/client/api";
-import { listDevices, revokeLinkedDevice, signIn, signUp } from "@/client/identity";
+import { listDevices, removeOwnDevice, revokeLinkedDevice, signIn, signUp } from "@/client/identity";
 import { ChatSession, type Connection } from "@/client/session";
 import { clearDevice, getLocalIdentity, readMessages, type Message } from "@/client/storage";
 
@@ -309,9 +309,10 @@ function Workspace({ config, device, onSignOut }: {
     setSigningOut(true);
     setError("");
     try {
-      const removed = await session.current?.deactivate();
+      const removed = await removeOwnDevice(config, device.cert).then(() => true, () => false);
+      if (removed) await session.current?.deactivate();
       await clearDevice(device.cert.deviceId);
-      onSignOut(removed || connection === "removed" ? undefined : "Signed out locally. You can revoke the previous device from another device.");
+      onSignOut(removed ? undefined : "Signed out locally. Revoke this device from a linked device to remove its registry authorization.");
     } catch (cause) {
       setError(errorText(cause));
     } finally {

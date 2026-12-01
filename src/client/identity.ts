@@ -1,22 +1,53 @@
-import { issueDevice, signRevocation, type Device } from "@/protocol/crypto";
-import { scopeFor } from "@/protocol/encoding";
-import { readIdentity } from "@/protocol/registry";
-import type { PublicConfig } from "@/protocol/wire";
-import { publishDevice, publishRevocation, registerIdentity, verifiedDirectory } from "./api";
+import { p256 } from "@noble/curves/nist.js";
+import { issueDevice, sign, signRevocation, type Device, type MasterIdentity } from "@/protocol/crypto";
+import { scopeFor, unbase64 } from "@/protocol/encoding";
+import { readAccount, readIdentity } from "@/protocol/registry";
+import { deviceEntry, deviceIdBytes, deviceListBytes, type DeviceListBody } from "@/protocol/device-list";
+import { now, type Certificate, type PublicConfig } from "@/protocol/wire";
+import { publishDevice, publishRevocation, registerIdentity, submitDeviceList, verifiedDirectory } from "./api";
 import { createPasskey, deriveMaster, readPasskeySeed } from "./passkeys";
 import { activateDevice } from "./storage";
+
+async function updateDeviceList(config: PublicConfig, user: string, master: MasterIdentity, add?: Certificate, remove?: string) {
+  const account = await readAccount(config, user);
+  if (!account || account.masterPubKey !== master.publicKey ||
+    (add && account.keyVersion !== add.keyVersion)) throw new Error("The master identity changed.");
+  const time = now();
+  const entries = account.list.entries.filter(entry => entry.expiresAt > BigInt(time) &&
+    (!remove || entry.id !== deviceIdBytes(remove))).map(entry => ({ ...entry, expiresAt: Number(entry.expiresAt) }));
+  if (add) entries.push(deviceEntry(config, add));
+  if (entries.length > 8) throw new Error("Remove a linked device before adding another.");
+  entries.sort((a, b) => a.id.localeCompare(b.id));
+  const body: DeviceListBody = {
+    handle: user, keyVersion: account.keyVersion, version: (account.list.version + 1n).toString(), deadline: time + 180, entries,
+  };
+  const bytes = deviceListBytes(config, body);
+  for (let attempt = 0; attempt < 32; attempt++) {
+    const signature = await sign(master.privateKey, bytes);
+    if (p256.Signature.fromBytes(unbase64(signature)).hasHighS()) continue;
+    await submitDeviceList(body, signature);
+    const confirmed = await readAccount(config, user);
+    const expected = add && deviceEntry(config, add);
+    if (!confirmed || confirmed.masterPubKey !== master.publicKey || confirmed.list.version < BigInt(body.version) ||
+      (expected && !confirmed.list.entries.some(entry => entry.certificateHash === expected.certificateHash)) ||
+      (remove && confirmed.list.entries.some(entry => entry.id === deviceIdBytes(remove)))) {
+      throw new Error("The device update could not be confirmed on the registry.");
+    }
+    return;
+  }
+  throw new Error("The device update could not be signed.");
+}
 
 export async function signUp(config: PublicConfig, user: string, onRegistration: () => void): Promise<Device> {
   if (await readIdentity(config, user)) throw new Error("That handle is already registered. Sign in or choose another handle.");
   const { seed, owner } = await createPasskey(user);
   const scope = scopeFor(config);
-  const { device, masterPubKey } = await (async () => {
-    const master = await deriveMaster(seed, scope);
-    return { device: await issueDevice(scope, user, 1, master), masterPubKey: master.publicKey };
-  })();
+  const master = await deriveMaster(seed, scope);
+  const device = await issueDevice(scope, user, 1, master);
   onRegistration();
-  await registerIdentity(config, device.cert, masterPubKey, owner);
+  await registerIdentity(config, device.cert, master.publicKey, owner);
   await publishDevice(device.cert);
+  await updateDeviceList(config, user, master, device.cert);
   await activateDevice(scope, device);
   return device;
 }
@@ -33,11 +64,10 @@ async function unlock(config: PublicConfig, user: string) {
 }
 
 export async function signIn(config: PublicConfig, user: string): Promise<Device> {
-  const device = await (async () => {
-    const { master, scope, keyVersion } = await unlock(config, user);
-    return issueDevice(scope, user, keyVersion, master);
-  })();
+  const { master, scope, keyVersion } = await unlock(config, user);
+  const device = await issueDevice(scope, user, keyVersion, master);
   await publishDevice(device.cert);
+  await updateDeviceList(config, user, master, device.cert);
   await activateDevice(scopeFor(config), device);
   return device;
 }
@@ -49,9 +79,15 @@ export async function listDevices(config: PublicConfig, user: string, confirmPas
 }
 
 export async function revokeLinkedDevice(config: PublicConfig, user: string, deviceId: string) {
-  const command = await (async () => {
-    const { master, scope, keyVersion } = await unlock(config, user);
-    return signRevocation(scope, { handle: user, keyVersion }, deviceId, master);
-  })();
-  await publishRevocation(command);
+  const { master, scope, keyVersion } = await unlock(config, user);
+  await updateDeviceList(config, user, master, undefined, deviceId);
+  const command = await signRevocation(scope, { handle: user, keyVersion }, deviceId, master);
+  await publishRevocation(command).catch(() => { /* The registry already excludes this device. */ });
+}
+
+export async function removeOwnDevice(config: PublicConfig, cert: Certificate) {
+  const account = await readAccount(config, cert.handle);
+  if (!account?.list.entries.some(entry => entry.id === deviceIdBytes(cert.deviceId))) return;
+  const { master } = await unlock(config, cert.handle);
+  await updateDeviceList(config, cert.handle, master, undefined, cert.deviceId);
 }
