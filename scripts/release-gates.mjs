@@ -5,7 +5,7 @@ assert.equal(process.env.ANCHOR_REF_PROTECTED, "true", "Protect main before rele
 const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_TOKEN } = process.env;
 assert(GITHUB_API_URL && GITHUB_REPOSITORY && GITHUB_TOKEN, "GitHub release context is required.");
 
-for (const name of ["anchor-relay-release", "anchor-frontend-release"]) {
+for (const name of ["anchor-chat-relay", "anchor-chat-frontend"]) {
   const response = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/environments/${name}`, {
     headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: "application/vnd.github+json" },
     redirect: "error", signal: AbortSignal.timeout(10_000),
